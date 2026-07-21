@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% set lang = request.cookies.get('lang', 'ko') %}
+{% block title %}{% if lang == 'en' %}Dashboard — ATOMY Intercompany Reconciliation{% else %}대시보드 — 내부거래 대사{% endif %}{% endblock %}
+
+{% block content %}
+<div class="mb-4 flex items-center justify-between">
+  <div>
+    <h2 class="text-xl font-bold text-blue-900">{% if lang == 'en' %}Dashboard{% else %}대시보드{% endif %}</h2>
+    <p class="text-gray-500 text-xs mt-0.5">
+      {% if lang == 'en' %}Select a company to go to its intercompany data entry and reconciliation screen.{% else %}법인을 선택하면 내부거래 데이터 입력 및 대사 화면으로 이동합니다.{% endif %}
+    </p>
+  </div>
+</div>
+
+{% if not available_years %}
+  <div class="bg-yellow-50 border border-yellow-300 rounded-lg p-4 text-yellow-800 text-sm">
+    {% if lang == 'en' %}No periods registered. Ask an admin to create one.{% else %}등록된 기간이 없습니다. 관리자에게 기간 생성을 요청하세요.{% endif %}
+  </div>
+{% else %}
+
+<!-- 연도 선택 탭 -->
+<div class="flex gap-1 mb-5 flex-wrap">
+  {% for y in available_years %}
+  <a href="/dashboard?year={{ y }}"
+     class="px-4 py-1.5 rounded-full text-sm font-semibold border transition-colors
+       {% if y == selected_year %}bg-blue-900 text-white border-blue-900{% else %}bg-white text-blue-900 border-blue-300 hover:bg-blue-50{% endif %}">
+    {{ y }}
+  </a>
+  {% endfor %}
+</div>
+
+{% if not periods %}
+  <div class="bg-gray-50 border rounded-lg p-4 text-gray-500 text-sm">
+    {% if lang == 'en' %}No periods registered for {{ selected_year }}.{% else %}{{ selected_year }}년도에 등록된 기간이 없습니다.{% endif %}
+  </div>
+{% else %}
+  {% for period in periods %}
+  <div class="mb-8">
+    <div class="flex items-center gap-3 mb-3 cursor-pointer select-none" onclick="togglePeriod({{ period.id }})">
+      <span id="period-arrow-{{ period.id }}" class="text-gray-400 text-xs w-3 inline-block">{% if period.status == 'open' %}▾{% else %}▸{% endif %}</span>
+      <h3 class="text-base font-bold text-gray-700">{{ period.label }}</h3>
+      <span class="text-xs px-2 py-0.5 rounded-full
+        {% if period.status == 'open' %}bg-green-100 text-green-700{% else %}bg-gray-200 text-gray-600{% endif %}">
+        {% if period.status == 'open' %}{% if lang == 'en' %}In Progress{% else %}진행 중{% endif %}{% else %}{% if lang == 'en' %}Closed{% else %}마감{% endif %}{% endif %}
+      </span>
+      {% if period.status != 'open' %}
+      <span class="text-[11px] text-gray-400">{% if lang == 'en' %}(click to view){% else %}(클릭하여 보기){% endif %}</span>
+      {% endif %}
+    </div>
+
+    <div id="period-content-{{ period.id }}" {% if period.status != 'open' %}style="display:none;"{% endif %}>
+    {% if companies %}
+    <div class="bg-white rounded-xl border shadow-sm overflow-hidden">
+      <table class="w-full text-xs border-collapse">
+        <thead>
+          <tr class="bg-blue-900 text-white">
+            <th class="px-3 py-2 text-center w-10">No.</th>
+            <th class="px-3 py-2 text-left">{% if lang == 'en' %}Code{% else %}법인코드{% endif %}</th>
+            <th class="px-3 py-2 text-left">{% if lang == 'en' %}Company{% else %}법인명{% endif %}</th>
+            <th class="px-3 py-2 text-center">{% if lang == 'en' %}Currency{% else %}통화{% endif %}</th>
+            <th class="px-3 py-2 text-right">{% if lang == 'en' %}Entries{% else %}거래건수{% endif %}</th>
+            <th class="px-3 py-2 text-right">{% if lang == 'en' %}Mismatched{% else %}미매칭{% endif %}</th>
+            <th class="px-3 py-2 text-center">{% if lang == 'en' %}Status{% else %}진행{% endif %}</th>
+            <th class="px-3 py-2 text-center">{% if lang == 'en' %}Open{% else %}이동{% endif %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for company in companies %}
+            {% set s = stats.get((period.id, company.id), {}) %}
+            <tr class="border-t hover:bg-blue-50 transition-colors {% if not company.is_active %}opacity-60{% endif %}">
+              <td class="px-3 py-2 text-center text-gray-400">{{ loop.index }}</td>
+              <td class="px-3 py-2 font-bold text-blue-900">
+                {{ company.code }}
+                {% if not company.is_active %}
+                <span class="ml-1 bg-gray-200 text-gray-500 text-[10px] px-1.5 py-0.5 rounded-full align-middle">{% if lang == 'en' %}Inactive{% else %}비활성{% endif %}</span>
+                {% endif %}
+              </td>
+              <td class="px-3 py-2 text-gray-700">{{ company.name }}</td>
+              <td class="px-3 py-2 text-center">
+                <span class="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs">{{ company.currency }}</span>
+              </td>
+              <td class="px-3 py-2 text-right {% if s.entry_count %}font-semibold text-blue-700{% else %}text-gray-400{% endif %}">
+                {{ s.entry_count }}{% if lang == 'en' %}{% else %}건{% endif %}
+              </td>
+              <td class="px-3 py-2 text-right {% if s.unmatched %}font-semibold text-red-600{% else %}text-green-600{% endif %}">
+                {{ s.unmatched or 0 }}{% if lang == 'en' %}{% else %}건{% endif %}
+              </td>
+              <td class="px-3 py-2 text-center">
+                {% if not s.entry_count %}
+                  <span class="bg-gray-100 text-gray-400 px-2 py-0.5 rounded-full text-xs">{% if lang == 'en' %}Not Started{% else %}미입력{% endif %}</span>
+                {% elif s.unmatched %}
+                  <span class="bg-red-50 text-red-600 px-2 py-0.5 rounded-full text-xs font-medium">⚠ {{ s.unmatched }}{% if lang == 'en' %} Mismatched{% else %}건 미매칭{% endif %}</span>
+                {% else %}
+                  <span class="bg-green-50 text-green-700 px-2 py-0.5 rounded-full text-xs font-medium">✓ {% if lang == 'en' %}Done{% else %}완료{% endif %}</span>
+                {% endif %}
+              </td>
+              <td class="px-3 py-2 text-center">
+                <a href="/intercompany/{{ period.id }}/{{ company.id }}?tab=upload_goods"
+                   class="inline-block bg-blue-900 hover:bg-blue-700 text-white px-3 py-1 rounded text-xs font-semibold transition-colors">
+                  {% if lang == 'en' %}Open{% else %}열기{% endif %} →
+                </a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="bg-gray-50 border rounded-lg p-4 text-gray-500 text-sm">
+      {% if lang == 'en' %}No companies with HQ data uploaded for {{ selected_year }}.{% else %}{{ selected_year }}년도에 HQ 데이터가 업로드된 법인이 없습니다.{% endif %}
+    </div>
+    {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+{% endif %}
+{% endif %}
+
+<script>
+function togglePeriod(id) {
+  var el = document.getElementById('period-content-' + id);
+  var arrow = document.getElementById('period-arrow-' + id);
+  if (!el) return;
+  var hidden = el.style.display === 'none';
+  el.style.display = hidden ? '' : 'none';
+  if (arrow) arrow.textContent = hidden ? '▾' : '▸';
+}
+</script>
+{% endblock %}

@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}기간 관리{% endblock %}
+
+{% block content %}
+<h2 class="text-lg font-bold text-blue-900 mb-4">기간 관리</h2>
+
+{% if error %}
+  <div class="bg-red-50 border border-red-300 text-red-700 rounded px-4 py-2 mb-4 text-sm">{{ error }}</div>
+{% endif %}
+{% if request.query_params.get('success') %}
+  <div class="bg-green-50 border border-green-300 text-green-700 rounded px-4 py-2 mb-4 text-sm">
+    ✓ {{ request.query_params.get('success') }}
+  </div>
+{% endif %}
+{% if request.query_params.get('error') %}
+  <div class="bg-red-50 border border-red-300 text-red-700 rounded px-4 py-2 mb-4 text-sm">
+    {{ request.query_params.get('error') }}
+  </div>
+{% endif %}
+
+<!-- 기간 생성 -->
+<div class="bg-white border rounded-xl shadow-sm p-5 mb-6">
+  <h3 class="text-sm font-semibold text-gray-700 mb-3">기간 생성</h3>
+  <form action="/admin/periods/create" method="post" class="flex flex-wrap gap-3 items-end" id="period-create-form">
+    <div>
+      <label class="block text-xs text-gray-500 mb-1">연도 *</label>
+      <input type="number" name="year" id="period-year" required value="2026" min="2020" max="2035"
+             class="border rounded px-2 py-1.5 text-sm w-24 focus:outline-none focus:ring-2 focus:ring-blue-400" />
+    </div>
+    <div>
+      <label class="block text-xs text-gray-500 mb-1">분기 *</label>
+      <select name="quarter" id="period-quarter" required
+              class="border rounded px-2 py-1.5 text-sm w-28 focus:outline-none focus:ring-2 focus:ring-blue-400">
+        <option value="1">1분기 (Q1)</option>
+        <option value="2">2분기 (Q2)</option>
+        <option value="3">3분기 (Q3)</option>
+        <option value="4">4분기 (Q4)</option>
+      </select>
+    </div>
+    <div>
+      <label class="block text-xs text-gray-500 mb-1">기간 레이블 *</label>
+      <input type="text" name="label" id="period-label" required placeholder="2026 Q1"
+             class="border rounded px-2 py-1.5 text-sm w-36 focus:outline-none focus:ring-2 focus:ring-blue-400" />
+    </div>
+    <div>
+      <label class="block text-xs text-gray-500 mb-1">기간 종료일 *</label>
+      <input type="date" name="end_date" required
+             class="border rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" />
+    </div>
+    <button type="submit"
+            class="bg-blue-900 text-white hover:bg-blue-800 px-4 py-1.5 rounded text-sm font-semibold">
+      생성
+    </button>
+  </form>
+</div>
+
+<!-- 기간 목록 -->
+<div class="bg-white rounded-xl border shadow-sm overflow-hidden">
+  <table class="w-full text-xs border-collapse">
+    <thead>
+      <tr class="bg-blue-900 text-white">
+        <th class="px-3 py-2 text-left">기간</th>
+        <th class="px-3 py-2 text-center">분기</th>
+        <th class="px-3 py-2 text-left">종료일</th>
+        <th class="px-3 py-2 text-center">상태</th>
+        <th class="px-3 py-2 text-center">업로드 데이터</th>
+        <th class="px-3 py-2 text-center">CoA 확정</th>
+        <th class="px-3 py-2 text-center">마감 토글</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% if not periods %}
+      <tr><td colspan="7" class="px-3 py-6 text-center text-gray-400">생성된 기간이 없습니다.</td></tr>
+      {% endif %}
+      {% for period in periods %}
+        {% set conf = coa_confirmations.get((period.year, period.quarter)) %}
+        <tr class="border-t hover:bg-gray-50">
+          <td class="px-3 py-2 font-semibold">{{ period.label }}</td>
+          <td class="px-3 py-2 text-center">
+            <span class="bg-blue-50 text-blue-700 px-2 py-0.5 rounded text-xs font-semibold">Q{{ period.quarter }}</span>
+          </td>
+          <td class="px-3 py-2 text-gray-500">{{ period.end_date.strftime('%Y-%m-%d') }}</td>
+          <td class="px-3 py-2 text-center">
+            <span class="px-2 py-0.5 rounded text-xs
+              {% if period.status == 'open' %}bg-green-100 text-green-700{% else %}bg-gray-200 text-gray-600{% endif %}">
+              {{ '진행 중' if period.status == 'open' else '마감' }}
+            </span>
+          </td>
+          <td class="px-3 py-2 text-center">
+            <a href="/admin/periods/{{ period.id }}/data"
+               class="inline-block bg-blue-700 hover:bg-blue-600 text-white px-3 py-1 rounded text-xs font-semibold">
+              보기 / 편집
+            </a>
+          </td>
+          <td class="px-3 py-2 text-center">
+            {% if conf %}
+              <span class="bg-green-50 text-green-700 px-2 py-0.5 rounded-full text-xs font-medium" title="{{ conf.confirmed_at.strftime('%Y-%m-%d') if conf.confirmed_at else '' }}">
+                ✓ 확정됨
+              </span>
+              <form action="/admin/coa/confirm" method="post" class="inline" onsubmit="return confirm('{{ period.year }}-Q{{ period.quarter }} CoA를 현재 구조로 다시 확정하시겠습니까?')">
+                <input type="hidden" name="year" value="{{ period.year }}">
+                <input type="hidden" name="quarter" value="{{ period.quarter }}">
+                <input type="hidden" name="next" value="/admin/periods">
+                <button type="submit" class="ml-1 text-blue-600 hover:underline text-xs">재확정</button>
+              </form>
+            {% else %}
+              <form action="/admin/coa/confirm" method="post" class="inline">
+                <input type="hidden" name="year" value="{{ period.year }}">
+                <input type="hidden" name="quarter" value="{{ period.quarter }}">
+                <input type="hidden" name="next" value="/admin/periods">
+                <button type="submit" class="bg-blue-900 hover:bg-blue-800 text-white px-3 py-1 rounded text-xs font-semibold">
+                  CoA 확정
+                </button>
+              </form>
+            {% endif %}
+          </td>
+          <td class="px-3 py-2 text-center">
+            <form action="/admin/periods/{{ period.id }}/toggle" method="post" class="inline">
+              <select name="status" onchange="this.form.requestSubmit()"
+                      class="border rounded px-2 py-1 text-xs">
+                <option value="open" {% if period.status == 'open' %}selected{% endif %}>오픈</option>
+                <option value="closed" {% if period.status != 'open' %}selected{% endif %}>마감</option>
+              </select>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<script>
+/* 연도·분기를 고르면 레이블을 "{연도} {분기}Q" 형식으로 자동 채움 — 이미 손으로 수정한 경우는 덮어쓰지 않음 */
+(function () {
+  var yearEl = document.getElementById('period-year');
+  var quarterEl = document.getElementById('period-quarter');
+  var labelEl = document.getElementById('period-label');
+  var labelTouched = false;
+
+  labelEl.addEventListener('input', function () { labelTouched = true; });
+
+  function suggestLabel() {
+    if (labelTouched) return;
+    var y = yearEl.value;
+    var q = quarterEl.value;
+    if (y && q) labelEl.value = y + ' Q' + q;
+  }
+
+  yearEl.addEventListener('input', suggestLabel);
+  quarterEl.addEventListener('change', suggestLabel);
+  suggestLabel();
+})();
+
+/* CoA 확정/재확정 성공 시 추가 확인 팝업 표시 후 URL 정리(새로고침 시 재표시 방지) */
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  if (params.get('success')) {
+    alert('CoA가 업데이트 되었습니다.');
+    params.delete('success');
+    var qs = params.toString();
+    window.history.replaceState({}, '', window.location.pathname + (qs ? '?' + qs : ''));
+  }
+})();
+</script>
+{% endblock %}

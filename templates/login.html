@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>로그인 — Intercompany Reconciliation</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-blue-900 min-h-screen flex items-center justify-center">
+  <div class="w-full max-w-sm">
+    <div class="flex justify-center mb-5">
+      <img src="/static/img/atomy-logo-white.png" alt="ATOMY" class="h-10 w-auto" />
+    </div>
+    <div class="bg-white rounded-xl shadow-2xl p-8">
+      <div class="text-center mb-8">
+        <h1 class="text-xl font-bold text-blue-900">Intercompany Reconciliation</h1>
+      </div>
+
+    {% if error %}
+      <div class="bg-red-50 border border-red-300 text-red-700 rounded-lg px-4 py-2 mb-4 text-sm">
+        {{ error }}
+      </div>
+    {% endif %}
+
+    <form action="/login" method="post" class="space-y-4" id="login-form">
+      <input type="hidden" name="csrf_token" id="csrf_token_input" value="" />
+      <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">이메일</label>
+        <input
+          type="email"
+          name="email"
+          required
+          class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          placeholder="your@email.com"
+        />
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">비밀번호</label>
+        <input
+          type="password"
+          name="password"
+          required
+          class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          placeholder="••••••••"
+        />
+      </div>
+      <button
+        type="submit"
+        class="w-full bg-blue-900 hover:bg-blue-800 text-white font-semibold py-2 rounded-lg transition"
+      >
+        로그인
+      </button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    /* 이 페이지는 base.html을 확장하지 않아 공용 CSRF 스크립트가 로드되지 않으므로,
+       로그인 폼에 필요한 최소한의 토큰 주입 로직을 여기 직접 둔다. */
+    (function () {
+      var m = document.cookie.match(/(?:^|; )csrf_token_js=([^;]*)/);
+      document.getElementById('csrf_token_input').value = m ? decodeURIComponent(m[1]) : '';
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,1963 @@
+{% extends "base.html" %}
+{% block title %}{{ company.code }} — {{ period.label }}{% endblock %}
+
+{% block content %}
+{% set lang = request.cookies.get('lang', 'ko') %}
+
+<!-- 상단 헤더 -->
+<div class="flex items-center justify-between mb-3">
+  <div>
+    <div class="flex items-center gap-2">
+      <a href="/dashboard" class="text-gray-400 hover:text-gray-600 text-xs">← {% if lang == 'en' %}Dashboard{% else %}대시보드{% endif %}</a>
+    </div>
+    <h2 class="text-lg font-bold text-blue-900 mt-1">
+      {{ company.code }}
+      {% if company.name != company.code %}<span class="font-normal text-gray-500 text-base"> — {{ company.name }}</span>{% endif %}
+    </h2>
+    <p class="text-base font-bold text-gray-900">
+      {{ period.label }}
+      <span class="ml-2 px-1.5 py-0.5 rounded text-sm font-normal
+        {% if period.status == 'open' %}bg-green-100 text-green-700{% else %}bg-gray-200 text-gray-500{% endif %}">
+        {% if period.status == 'open' %}{% if lang == 'en' %}In Progress{% else %}진행 중{% endif %}{% else %}{% if lang == 'en' %}Closed{% else %}마감{% endif %}{% endif %}
+      </span>
+      {% if readonly %}
+        <span class="ml-1 text-sm font-normal text-orange-600">({% if lang == 'en' %}Read-only{% else %}읽기 전용{% endif %})</span>
+      {% endif %}
+    </p>
+  </div>
+  <a href="/export/{{ period.id }}/{{ company.id }}"
+     class="bg-green-600 hover:bg-green-700 text-white text-xs px-4 py-2 rounded font-semibold flex items-center gap-1">
+    ↓ {% if lang == 'en' %}Download Excel{% else %}Excel 다운로드{% endif %}
+  </a>
+</div>
+
+<!-- 엑셀 시트 탭 -->
+<div class="flex gap-0 border-b-2 border-blue-900 mb-0 mt-4">
+  {% for t, label in [('main', 'Main'), ('tb', 'Trial Balance'), ('fs01', 'FS01 (B/S)'), ('fs02', 'FS02 (P/L)')] %}
+  <a href="/work/{{ period.id }}/{{ company.id }}?tab={{ t }}"
+     class="px-5 py-2 text-sm font-medium border border-b-0 rounded-t transition-colors
+       {% if tab == t %}
+         bg-blue-900 text-white border-blue-900
+       {% else %}
+         bg-gray-100 text-gray-600 border-gray-300 hover:bg-gray-200 hover:text-gray-800
+       {% endif %}">
+    {{ label }}
+  </a>
+  {% endfor %}
+</div>
+
+<!-- 탭 콘텐츠 영역 -->
+<div class="bg-white border border-t-0 border-gray-300 rounded-b-xl">
+
+  {# ===== Main 탭 ===== #}
+  {% if tab == 'main' %}
+  <div class="p-6">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+
+      <!-- 법인 정보 -->
+      <div class="bg-blue-50 rounded-lg p-4">
+        <p class="text-xs text-blue-600 font-semibold uppercase tracking-wide mb-2">{% if lang == 'en' %}Company Info{% else %}법인 정보{% endif %}</p>
+        <table class="text-sm w-full">
+          <tr><td class="text-gray-500 w-24 py-0.5">{% if lang == 'en' %}Code{% else %}코드{% endif %}</td><td class="font-mono font-bold">{{ company.code }}</td></tr>
+          <tr><td class="text-gray-500 py-0.5">{% if lang == 'en' %}Name{% else %}이름{% endif %}</td><td>{{ company.name }}</td></tr>
+          <tr><td class="text-gray-500 py-0.5">{% if lang == 'en' %}Currency{% else %}통화{% endif %}</td><td>{{ company.currency }}</td></tr>
+          <tr><td class="text-gray-500 py-0.5">{% if lang == 'en' %}Period End{% else %}기준일{% endif %}</td><td>{{ period.end_date.strftime('%Y-%m-%d') }}</td></tr>
+        </table>
+      </div>
+
+      <!-- 환율 -->
+      <div class="bg-gray-50 rounded-lg p-4">
+        <p class="text-xs text-gray-600 font-semibold uppercase tracking-wide mb-2">{% if lang == 'en' %}Exchange Rate{% else %}환율{% endif %}</p>
+        {% if rate %}
+        <table class="text-sm w-full">
+          <tr>
+            <td class="text-gray-500 w-28 py-0.5">{% if lang == 'en' %}Closing Rate{% else %}마감환율{% endif %}</td>
+            <td class="font-mono text-right">{{ "{:,.4f}".format(rate.closing_rate) if rate.closing_rate else '—' }}</td>
+          </tr>
+          <tr>
+            <td class="text-gray-500 py-0.5">{% if lang == 'en' %}Average Rate{% else %}평균환율{% endif %}</td>
+            <td class="font-mono text-right">{{ "{:,.4f}".format(rate.avg_rate) if rate.avg_rate else '—' }}</td>
+          </tr>
+        </table>
+        {% else %}
+        <p class="text-gray-400 text-sm">{% if lang == 'en' %}No exchange rate data{% else %}환율 정보 없음{% endif %}</p>
+        {% endif %}
+      </div>
+
+      <!-- 진행 현황 -->
+      <div class="bg-gray-50 rounded-lg p-4">
+        <p class="text-xs text-gray-600 font-semibold uppercase tracking-wide mb-2">{% if lang == 'en' %}Progress{% else %}입력 현황{% endif %}</p>
+        <table class="text-sm w-full">
+          <tr>
+            <td class="text-gray-500 w-28 py-0.5">{% if lang == 'en' %}TB Entries{% else %}TB 입력{% endif %}</td>
+            <td class="font-bold">{{ tb_count }}{% if lang == 'en' %}{% else %}건{% endif %}</td>
+          </tr>
+          <tr>
+            <td class="text-gray-500 py-0.5">{% if lang == 'en' %}Explained{% else %}소명 완료{% endif %}</td>
+            <td class="font-bold text-green-700">{{ explained }}{% if lang == 'en' %}{% else %}건{% endif %}</td>
+          </tr>
+          <tr>
+            <td class="text-gray-500 py-0.5">{% if lang == 'en' %}Unexplained{% else %}미소명{% endif %}</td>
+            <td class="font-bold {% if unexplained %}text-red-600{% else %}text-green-600{% endif %}">
+              {{ unexplained }}{% if lang == 'en' %}{% else %}건{% endif %}
+            </td>
+          </tr>
+        </table>
+      </div>
+    </div>
+
+    <!-- 작업 안내 -->
+    <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-sm text-yellow-800">
+      <p class="font-semibold mb-1">{% if lang == 'en' %}Workflow{% else %}작업 순서{% endif %}</p>
+      <ol class="list-decimal list-inside space-y-1 text-xs">
+        {% if lang == 'en' %}
+        <li><strong>Trial Balance</strong> tab — enter audited TB debit/credit by account</li>
+        <li><strong>FS01 (B/S)</strong> tab — check HQ-reported vs audited variance and enter explanations</li>
+        <li><strong>FS02 (P/L)</strong> tab — check variance and enter explanations</li>
+        <li><strong>Download Excel</strong> — download the completed file</li>
+        {% else %}
+        <li><strong>Trial Balance</strong> 탭 — 감사보고서 시산표 계정별 차변/대변 입력</li>
+        <li><strong>FS01 (B/S)</strong> 탭 — 재무상태표 본사보고 vs 감사수치 차이 확인 및 소명 입력</li>
+        <li><strong>FS02 (P/L)</strong> 탭 — 손익계산서 차이 확인 및 소명 입력</li>
+        <li><strong>Excel 다운로드</strong> — 완성된 파일 다운로드</li>
+        {% endif %}
+      </ol>
+    </div>
+  </div>
+
+  {# ===== Trial Balance 탭 ===== #}
+  {% elif tab == 'tb' %}
+  {# TB 탭: B/S(FS01) · P/L(FS02) 탭과 동일하게 전체 창 너비 사용 #}
+  <script>(function(){ var m=document.querySelector('main'); if(m){m.style.maxWidth='none';m.style.paddingLeft='8px';m.style.paddingRight='8px';} })();</script>
+  <div class="p-0">
+
+    {% if readonly %}
+    <div class="bg-orange-50 border-b border-orange-200 px-4 py-2 text-orange-700 text-xs">
+      {% if lang == 'en' %}This period is closed. Read-only.{% else %}마감된 기간입니다. 읽기 전용입니다.{% endif %}
+    </div>
+    {% endif %}
+
+    <!-- 툴바 -->
+    <div class="flex items-center gap-3 px-4 py-2 bg-gray-50 border-b border-gray-200">
+      {% if not readonly %}
+      <button id="btn-save" onclick="saveTB()"
+              class="bg-blue-900 hover:bg-blue-800 text-white text-xs font-bold px-5 py-1.5 rounded">
+        {% if lang == 'en' %}Save{% else %}저장 (Save){% endif %}
+      </button>
+      <button onclick="clearAll()"
+              class="bg-red-600 hover:bg-red-700 text-white text-xs px-3 py-1.5 rounded">
+        {% if lang == 'en' %}Clear All{% else %}전체 초기화{% endif %}
+      </button>
+      <button onclick="tbDeleteSelectedRow()"
+              class="bg-gray-500 hover:bg-gray-600 text-white text-xs px-3 py-1.5 rounded">
+        {% if lang == 'en' %}Delete Selected Row{% else %}선택 행 삭제{% endif %}
+      </button>
+      {% endif %}
+      <button onclick="tbClearFilters()"
+              class="bg-gray-200 hover:bg-gray-300 text-gray-700 text-xs px-3 py-1.5 rounded">
+        {% if lang == 'en' %}Clear Filters{% else %}필터 초기화{% endif %}
+      </button>
+      <span id="tb-filter-status" class="text-xs text-blue-700 font-semibold"></span>
+      <span id="save-status" class="text-xs text-gray-500"></span>
+      <span class="ml-auto text-xs text-gray-400">
+        {% if lang == 'en' %}
+          Copy a range (Code/Name/Debit/Credit/Memo) from Excel → click the first cell → Ctrl+V to paste
+        {% else %}
+          엑셀에서 계정코드·계정명·차변·대변·Memo 범위 복사 후 → 첫 번째 셀 클릭 → Ctrl+V 붙여넣기
+        {% endif %}
+      </span>
+    </div>
+
+    <!-- 합계 표시 바 -->
+    <div class="flex gap-8 px-4 py-1.5 bg-blue-900 text-white text-xs font-mono border-b">
+      <span>{% if lang == 'en' %}Total Debit{% else %}차변 합계{% endif %}: <span id="sum-debit" class="font-bold">0</span></span>
+      <span>{% if lang == 'en' %}Total Credit{% else %}대변 합계{% endif %}: <span id="sum-credit" class="font-bold">0</span></span>
+      <span>{% if lang == 'en' %}Net (Dr-Cr){% else %}순액 (차-대){% endif %}: <span id="sum-net" class="font-bold">0</span></span>
+      <span class="ml-auto">{% if lang == 'en' %}Rows{% else %}입력 행{% endif %}: <span id="row-count" class="font-bold">0</span></span>
+    </div>
+
+    <!-- 스프레드시트 그리드 -->
+    <div id="tb-scroll" style="overflow-x: auto; overflow-y: auto; max-height: calc(100vh - 260px);">
+      <table id="tb-table" style="border-collapse: collapse; width: 100%; table-layout: fixed;">
+        <colgroup id="tb-colgroup">
+          <!-- 기본 너비 비율 — 계정코드:계정명:차변:대변:메모 = 10:40:15:15:80 (합 160 기준 정확 환산, No.는 40px 고정) -->
+          <col data-col="no"     style="width: 40px;" />    <!-- No. -->
+          <col data-col="code"   style="width: 6.25%;" />   <!-- CODE   (10/160) -->
+          <col data-col="name"   style="width: 25%;" />     <!-- NAME   (40/160) -->
+          <col data-col="debit"  style="width: 9.375%;" />  <!-- Debit  (15/160) -->
+          <col data-col="credit" style="width: 9.375%;" />  <!-- Credit (15/160) -->
+          <col data-col="memo"   style="width: 50%;" />     <!-- Memo   (80/160) -->
+        </colgroup>
+        <thead id="tb-head">
+          <tr>
+            <th colspan="3" style="background:#1F4E79;color:white;text-align:center;padding:4px 6px;font-size:11px;border:1px solid #144166;position:sticky;top:0;z-index:20;">
+              CONSOLIDATION COA
+            </th>
+            <th colspan="2" style="background:#1F4E79;color:white;text-align:center;padding:4px 6px;font-size:11px;border:1px solid #144166;position:sticky;top:0;z-index:20;">
+              Amount (LC)
+            </th>
+            <th rowspan="2" data-resize-col="memo" style="position:relative;background:#1F4E79;color:white;text-align:center;padding:4px 6px;font-size:11px;border:1px solid #144166;position:sticky;top:0;z-index:20;">
+              {% if lang == 'en' %}Memo{% else %}Memo (비고){% endif %}
+            </th>
+          </tr>
+          <tr>
+            <th data-resize-col="no"     style="position:relative;background:#2E6099;color:white;text-align:center;padding:4px 6px;font-size:11px;border:1px solid #144166;position:sticky;top:25px;z-index:20;">No.</th>
+            <th data-resize-col="code"   style="position:relative;background:#2E6099;color:white;text-align:center;padding:4px 8px;font-size:11px;border:1px solid #144166;position:sticky;top:25px;z-index:20;">
+              {% if lang == 'en' %}CODE{% else %}계정코드 (CODE){% endif %}
+              <span class="tb-flt-arrow" data-flt="code" title="{% if lang == 'en' %}Filter{% else %}필터{% endif %}" style="cursor:pointer;opacity:0.85;font-size:9px;">▼</span>
+            </th>
+            <th data-resize-col="name"   style="position:relative;background:#2E6099;color:white;text-align:center;padding:4px 8px;font-size:11px;border:1px solid #144166;position:sticky;top:25px;z-index:20;">
+              {% if lang == 'en' %}NAME{% else %}계정명 (NAME){% endif %}
+              <span class="tb-flt-arrow" data-flt="name" title="{% if lang == 'en' %}Filter{% else %}필터{% endif %}" style="cursor:pointer;opacity:0.85;font-size:9px;">▼</span>
+            </th>
+            <th data-resize-col="debit"  style="position:relative;background:#2E6099;color:white;text-align:center;padding:4px 8px;font-size:11px;border:1px solid #144166;position:sticky;top:25px;z-index:20;">
+              {% if lang == 'en' %}Debit{% else %}차변 (Debit){% endif %}
+              <span class="tb-flt-arrow" data-flt="debit" title="{% if lang == 'en' %}Filter{% else %}필터{% endif %}" style="cursor:pointer;opacity:0.85;font-size:9px;">▼</span>
+            </th>
+            <th data-resize-col="credit" style="position:relative;background:#2E6099;color:white;text-align:center;padding:4px 8px;font-size:11px;border:1px solid #144166;position:sticky;top:25px;z-index:20;">
+              {% if lang == 'en' %}Credit{% else %}대변 (Credit){% endif %}
+              <span class="tb-flt-arrow" data-flt="credit" title="{% if lang == 'en' %}Filter{% else %}필터{% endif %}" style="cursor:pointer;opacity:0.85;font-size:9px;">▼</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody id="tb-body"></tbody>
+      </table>
+    </div>
+    <div class="px-4 py-1 text-[10px] text-gray-400">
+      {% if lang == 'en' %}
+        ※ Drag a column border to resize (double-click to auto-fit) · Click ▼ to filter, click No. to select a row.
+      {% else %}
+        ※ 열 머리글 오른쪽 경계를 드래그하면 너비를 조정할 수 있습니다 (더블클릭 시 내용에 맞게 자동 조정) · 헤더의 ▼를 누르면 필터, No.를 누르면 해당 행이 선택됩니다.
+      {% endif %}
+    </div>
+
+    <!-- 열 필터 팝업 (Excel-like) -->
+    <div id="tb-filter-popup" style="display:none;position:fixed;background:white;border:1px solid #c0c0c0;border-radius:3px;box-shadow:0 4px 16px rgba(0,0,0,0.2);z-index:9999;width:220px;font-size:12px;">
+      <div style="background:#1F4E79;color:white;padding:5px 8px;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:space-between;">
+        <span id="tb-flt-title">{% if lang == 'en' %}Filter{% else %}필터{% endif %}</span>
+        <button onclick="tbFilterClose()" style="background:none;border:none;color:white;cursor:pointer;font-size:14px;line-height:1;padding:0;">×</button>
+      </div>
+      <div style="padding:6px 8px;border-bottom:1px solid #eee;">
+        <input id="tb-flt-search" type="text" placeholder="{% if lang == 'en' %}Search...{% else %}검색...{% endif %}" oninput="tbFilterSearchChanged()"
+               style="width:100%;border:1px solid #d1d5db;border-radius:2px;padding:3px 6px;font-size:11px;outline:none;box-sizing:border-box;">
+      </div>
+      <div style="padding:4px 8px;border-bottom:1px solid #eee;">
+        <label style="cursor:pointer;font-size:11px;display:flex;align-items:center;gap:5px;">
+          <input type="checkbox" id="tb-flt-all" onchange="tbFilterToggleAll(this.checked)" checked> {% if lang == 'en' %}(Select All){% else %}(전체 선택){% endif %}
+        </label>
+      </div>
+      <div id="tb-flt-list" style="max-height:180px;overflow-y:auto;padding:3px 8px;"></div>
+      <div style="padding:6px 8px;border-top:1px solid #eee;display:flex;gap:6px;justify-content:flex-end;">
+        <button onclick="tbFilterCancel()" style="border:1px solid #d1d5db;background:white;border-radius:2px;padding:3px 12px;font-size:11px;cursor:pointer;">{% if lang == 'en' %}Cancel{% else %}취소{% endif %}</button>
+        <button onclick="tbFilterApply()" style="background:#1F4E79;color:white;border:none;border-radius:2px;padding:3px 12px;font-size:11px;cursor:pointer;font-weight:600;">{% if lang == 'en' %}OK{% else %}확인{% endif %}</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (function() {
+    const PERIOD_ID  = {{ period.id }};
+    const COMPANY_ID = {{ company.id }};
+    const READONLY   = {{ 'true' if readonly else 'false' }};
+    const ROWS       = 500;
+    const LANG       = {{ lang | tojson }};
+    const COA_MAP    = {{ (coa_map or {})|tojson }};
+    const EXISTING   = {{ entries | map(attribute='account_code') | list | tojson }};
+
+    // 언어별 문구 (alert/confirm 등 Jinja로 처리 못하는 JS 런타임 메시지용)
+    const T = LANG === 'en' ? {
+      confirmSave: 'Save changes?',
+      diffWarn: (d, c, diff) => `Debit and credit totals do not match. (Debit ${d} / Credit ${c} / Diff ${diff})\nSave anyway?`,
+      clearAllConfirm: 'This will clear all TB data.\nSaved data will also be deleted. Continue?',
+      selectRowFirst: 'Select a row first by clicking its No.',
+      deleteRowConfirm: (n) => `Clear the contents of row ${n}?`,
+      saving: 'Saving...',
+      saveBtn: 'Save',
+      savedMsg: (n) => `✓ ${n} row(s) saved`,
+      saveFailed: 'Save failed: ',
+      networkError: 'Error: ',
+      blank: '(Blank)',
+    } : {
+      confirmSave: '저장하시겠습니까?',
+      diffWarn: (d, c, diff) => `차대변 합이 일치하지 않습니다. (차변 ${d} / 대변 ${c} / 차이 ${diff})\n저장하시겠습니까?`,
+      clearAllConfirm: '모든 TB 데이터를 초기화하시겠습니까?\n저장된 데이터도 함께 삭제됩니다.',
+      selectRowFirst: '삭제할 행을 먼저 No. 열에서 클릭해 선택하세요.',
+      deleteRowConfirm: (n) => `${n}번 행의 내용을 지우시겠습니까?`,
+      saving: '저장 중...',
+      saveBtn: '저장 (Save)',
+      savedMsg: (n) => `✓ ${n}건 저장 완료`,
+      saveFailed: '저장 실패: ',
+      networkError: '오류: ',
+      blank: '(공란)',
+    };
+
+    // 서버에서 전달된 기존 데이터를 배열로 변환
+    const EXISTING_DATA = [
+      {% for e in entries %}
+      {
+        code:  {{ e.account_code | tojson }},
+        name:  {{ (e.account_name or '') | tojson }},
+        debit: {{ e.debit or 0 }},
+        credit:{{ e.credit or 0 }},
+        memo:  {{ (e.comment or '') | tojson }}
+      }{% if not loop.last %},{% endif %}
+      {% endfor %}
+    ];
+
+    // 숫자 셀 표시용 포맷터 — 값이 없거나("-" 같은 placeholder 포함) 숫자로 변환 안 되면 공란,
+    // 0이면 공란(회계 관례), 그 외엔 천단위 콤마 + 항상 소수점 둘째자리까지 표기 (예: 300 → 300.00).
+    // NaN이 화면에 노출되는 걸 원천 차단.
+    function fmtAmt(raw) {
+      if (raw === null || raw === undefined || raw === '') return '';
+      const n = Number(String(raw).replace(/,/g, '').trim());
+      if (!Number.isFinite(n) || n === 0) return '';
+      return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    const tbody = document.getElementById('tb-body');
+
+    // ── 그리드 생성 ──────────────────────────────────────────────
+    function buildGrid() {
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < ROWS; i++) {
+        const tr = document.createElement('tr');
+        tr.id = 'tr-' + i;
+        tr.style.background = '#c6efce';  // 기본 연두색
+
+        // No. — 클릭하면 해당 행 전체 선택
+        const tdNo = document.createElement('td');
+        tdNo.textContent = i + 1;
+        tdNo.style.cssText = 'text-align:center;font-size:11px;color:#555;border:1px solid #b0d0b0;padding:1px 4px;background:#e8f5e9;user-select:none;cursor:pointer;';
+        tdNo.addEventListener('click', () => tbSelectRow(i));
+        tr.appendChild(tdNo);
+
+        // CODE
+        const tdCode = document.createElement('td');
+        tdCode.style.cssText = 'border:1px solid #b0d0b0;padding:0;';
+        const inCode = document.createElement('input');
+        inCode.id   = 'code-' + i;
+        inCode.type = 'text';
+        inCode.style.cssText = 'width:100%;border:none;background:transparent;padding:2px 6px;font-size:12px;font-family:monospace;text-align:center;outline:none;';
+        inCode.addEventListener('input', () => onCodeChange(i));
+        inCode.addEventListener('paste', (ev) => handlePaste(ev, i, 'code'));
+        if (READONLY) inCode.readOnly = true;
+        tdCode.appendChild(inCode);
+        tr.appendChild(tdCode);
+
+        // NAME
+        const tdName = document.createElement('td');
+        tdName.style.cssText = 'border:1px solid #b0d0b0;padding:0;';
+        const inName = document.createElement('input');
+        inName.id   = 'name-' + i;
+        inName.type = 'text';
+        inName.style.cssText = 'width:100%;border:none;background:transparent;padding:2px 6px;font-size:12px;text-align:center;outline:none;';
+        inName.addEventListener('paste', (ev) => handlePaste(ev, i, 'name'));
+        if (READONLY) inName.readOnly = true;
+        tdName.appendChild(inName);
+        tr.appendChild(tdName);
+
+        // Debit
+        const tdDebit = document.createElement('td');
+        tdDebit.style.cssText = 'border:1px solid #b0d0b0;padding:0;';
+        const inDebit = document.createElement('input');
+        inDebit.id   = 'debit-' + i;
+        inDebit.type = 'text';
+        inDebit.style.cssText = 'width:100%;border:none;background:transparent;padding:2px 6px;font-size:12px;text-align:right;outline:none;';
+        inDebit.addEventListener('input', () => { updateRowStyle(i); updateSums(); });
+        inDebit.addEventListener('blur', () => { inDebit.value = fmtAmt(inDebit.value); });
+        inDebit.addEventListener('paste', (ev) => handlePaste(ev, i, 'debit'));
+        if (READONLY) inDebit.readOnly = true;
+        tdDebit.appendChild(inDebit);
+        tr.appendChild(tdDebit);
+
+        // Credit
+        const tdCredit = document.createElement('td');
+        tdCredit.style.cssText = 'border:1px solid #b0d0b0;padding:0;';
+        const inCredit = document.createElement('input');
+        inCredit.id   = 'credit-' + i;
+        inCredit.type = 'text';
+        inCredit.style.cssText = 'width:100%;border:none;background:transparent;padding:2px 6px;font-size:12px;text-align:right;outline:none;';
+        inCredit.addEventListener('input', () => { updateRowStyle(i); updateSums(); });
+        inCredit.addEventListener('blur', () => { inCredit.value = fmtAmt(inCredit.value); });
+        inCredit.addEventListener('paste', (ev) => handlePaste(ev, i, 'credit'));
+        if (READONLY) inCredit.readOnly = true;
+        tdCredit.appendChild(inCredit);
+        tr.appendChild(tdCredit);
+
+        // Memo
+        const tdMemo = document.createElement('td');
+        tdMemo.style.cssText = 'border:1px solid #b0d0b0;padding:0;';
+        const inMemo = document.createElement('input');
+        inMemo.id   = 'memo-' + i;
+        inMemo.type = 'text';
+        inMemo.style.cssText = 'width:100%;border:none;background:transparent;padding:2px 6px;font-size:12px;outline:none;';
+        inMemo.addEventListener('paste', (ev) => handlePaste(ev, i, 'memo'));
+        if (READONLY) inMemo.readOnly = true;
+        tdMemo.appendChild(inMemo);
+        tr.appendChild(tdMemo);
+
+        frag.appendChild(tr);
+      }
+      tbody.appendChild(frag);
+    }
+
+    // ── 기존 데이터 로드 ─────────────────────────────────────────
+    function loadExisting() {
+      EXISTING_DATA.forEach((e, i) => {
+        if (i >= ROWS) return;
+        setRow(i, e.code, e.name || COA_MAP[e.code] || '', e.debit, e.credit, e.memo);
+      });
+    }
+
+    // ── 셀 값 설정 ───────────────────────────────────────────────
+    function setRow(i, code, name, debit, credit, memo) {
+      const inp = (id) => document.getElementById(id + '-' + i);
+      if (inp('code'))  inp('code').value  = code  || '';
+      if (inp('name'))  inp('name').value  = name  || (code ? (COA_MAP[code] || '') : '');
+      if (inp('debit')) inp('debit').value = fmtAmt(debit);
+      if (inp('credit'))inp('credit').value= fmtAmt(credit);
+      if (inp('memo'))  inp('memo').value  = memo || '';
+      updateRowStyle(i);
+    }
+
+    // ── 행 색상 업데이트 ─────────────────────────────────────────
+    function updateRowStyle(i) {
+      const tr   = document.getElementById('tr-' + i);
+      const code = (document.getElementById('code-' + i) || {}).value || '';
+      if (code.trim()) {
+        tr.style.background = '#ffff99';  // 노란색: 데이터 있음
+      } else {
+        tr.style.background = '#c6efce';  // 연두색: 빈 행
+      }
+    }
+
+    // ── 계정코드 변경 시 이름 자동 완성 ─────────────────────────
+    function onCodeChange(i) {
+      const code = (document.getElementById('code-' + i) || {}).value || '';
+      const nameEl = document.getElementById('name-' + i);
+      if (nameEl && COA_MAP[code.trim()] && !nameEl.value) {
+        nameEl.value = COA_MAP[code.trim()];
+      }
+      updateRowStyle(i);
+      updateSums();
+    }
+
+    // ── 합계 업데이트 ────────────────────────────────────────────
+    function parseNum(s) {
+      return parseFloat((s || '').replace(/,/g, '')) || 0;
+    }
+
+    function updateSums() {
+      let d = 0, c = 0, cnt = 0;
+      for (let i = 0; i < ROWS; i++) {
+        const code = (document.getElementById('code-' + i) || {}).value || '';
+        if (!code.trim()) continue;
+        cnt++;
+        d += parseNum((document.getElementById('debit-'  + i) || {}).value);
+        c += parseNum((document.getElementById('credit-' + i) || {}).value);
+      }
+      const fmt = (n) => n.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+      document.getElementById('sum-debit').textContent  = fmt(d);
+      document.getElementById('sum-credit').textContent = fmt(c);
+      const net = d - c;
+      const netEl = document.getElementById('sum-net');
+      netEl.textContent = fmt(net);
+      netEl.style.color = net < 0 ? '#ff6b6b' : 'white';
+      document.getElementById('row-count').textContent = cnt;
+    }
+
+    // ── 붙여넣기 핸들러 ──────────────────────────────────────────
+    // startColKey: 붙여넣기를 시작한 셀의 열. 엑셀에서 복사한 값이 그 열부터 순서대로
+    // 채워진다 (예: 차변 셀에서 붙여넣으면 차변→대변→메모 순). 이전에는 어느 셀에서
+    // 붙여넣어도 무조건 계정코드부터 채워지는 버그가 있었음.
+    const PASTE_COLS = ['code', 'name', 'debit', 'credit', 'memo'];
+
+    function handlePaste(ev, startRow, startColKey) {
+      ev.preventDefault();
+      const text = (ev.clipboardData || window.clipboardData).getData('text');
+      const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+      const startCol = Math.max(0, PASTE_COLS.indexOf(startColKey || 'code'));
+
+      lines.forEach((line, offset) => {
+        // 엑셀 복사본 마지막의 빈 줄은 건너뛰되, 행 중간의 빈 셀은 그대로 반영
+        if (!line.trim()) return;
+        const ri = startRow + offset;
+        if (ri >= ROWS) return;
+
+        line.split('\t').forEach((raw, j) => {
+          const colKey = PASTE_COLS[startCol + j];
+          if (!colKey) return;  // 열 범위 초과분은 무시
+          const el = document.getElementById(colKey + '-' + ri);
+          if (!el) return;
+          const val = (raw || '').trim();
+          el.value = (colKey === 'debit' || colKey === 'credit') ? fmtAmt(val) : val;
+        });
+
+        // 계정코드가 채워졌는데 계정명이 비어 있으면 COA에서 자동 완성
+        const codeEl = document.getElementById('code-' + ri);
+        const nameEl = document.getElementById('name-' + ri);
+        if (codeEl && nameEl && codeEl.value.trim() && !nameEl.value.trim()) {
+          nameEl.value = COA_MAP[codeEl.value.trim()] || '';
+        }
+        updateRowStyle(ri);
+      });
+      updateSums();
+      tbApplyRowVisibility();  // 필터가 걸려 있으면 새로 붙여넣은 값 기준으로 다시 반영
+    }
+
+    // ── 저장 ─────────────────────────────────────────────────────
+    async function saveTB() {
+      const entries = [];
+      for (let i = 0; i < ROWS; i++) {
+        const code = ((document.getElementById('code-' + i) || {}).value || '').trim();
+        if (!code) continue;
+        entries.push({
+          account_code: code,
+          account_name: ((document.getElementById('name-'  + i) || {}).value || '').trim(),
+          debit:  parseNum((document.getElementById('debit-'  + i) || {}).value),
+          credit: parseNum((document.getElementById('credit-' + i) || {}).value),
+          comment: ((document.getElementById('memo-' + i) || {}).value || '').trim(),
+        });
+      }
+
+      // 저장 전 확인 — 차대변 합이 다르면 경고 문구로 안내
+      let sumD = 0, sumC = 0;
+      entries.forEach((e) => { sumD += e.debit; sumC += e.credit; });
+      const diff = sumD - sumC;
+      const fmt2 = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const confirmMsg = Math.abs(diff) > 0.005
+        ? T.diffWarn(fmt2(sumD), fmt2(sumC), fmt2(diff))
+        : T.confirmSave;
+      if (!confirm(confirmMsg)) return;
+
+      const statusEl = document.getElementById('save-status');
+      const btnSave  = document.getElementById('btn-save');
+      btnSave.disabled = true;
+      btnSave.textContent = T.saving;
+      statusEl.textContent = '';
+
+      try {
+        const resp = await fetch(`/work/${PERIOD_ID}/${COMPANY_ID}/tb/bulk`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({entries, csrf_token: getCsrfToken()}),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          statusEl.textContent = T.savedMsg(data.saved);
+          statusEl.style.color = '#16a34a';
+        } else {
+          const err = await resp.text();
+          statusEl.textContent = T.saveFailed + err;
+          statusEl.style.color = '#dc2626';
+        }
+      } catch (e) {
+        statusEl.textContent = T.networkError + e.message;
+        statusEl.style.color = '#dc2626';
+      }
+      btnSave.disabled = false;
+      btnSave.textContent = T.saveBtn;
+    }
+    window.saveTB = saveTB;
+
+    // ── 전체 초기화 ───────────────────────────────────────────────
+    function clearAll() {
+      if (!confirm(T.clearAllConfirm)) return;
+      for (let i = 0; i < ROWS; i++) {
+        setRow(i, '', '', '', '', '');
+      }
+      updateSums();
+      tbClearFilters();  // 데이터가 전부 지워지므로 필터도 함께 초기화
+      if (tbSelectedRow !== null) { tbSetRowSelected(tbSelectedRow, false); tbSelectedRow = null; }
+    }
+    window.clearAll = clearAll;
+
+    // ── 열 너비 사용자 조정 (드래그 리사이즈 + 더블클릭 자동맞춤 + 기억) ──
+    const COL_MIN_WIDTH = { no: 32, code: 60, name: 100, debit: 70, credit: 70, memo: 80 };
+    // 법인·기간마다 금액 자릿수가 다르므로 폭 기억은 화면(법인+기간) 단위로 구분.
+    // v2: 구버전(v1)이 페이지 로드 때 자동확대 폭을 저장해버리는 문제가 있어 키를 올려 옛 저장값을 무효화.
+    const COL_STORAGE_KEY = `tb_grid_col_widths_v2:${PERIOD_ID}:${COMPANY_ID}`;
+    localStorage.removeItem(`tb_grid_col_widths_v1:${PERIOD_ID}:${COMPANY_ID}`);
+
+    function getCol(key) {
+      return document.querySelector(`#tb-colgroup col[data-col="${key}"]`);
+    }
+
+    function applySavedWidths() {
+      let saved = {};
+      try { saved = JSON.parse(localStorage.getItem(COL_STORAGE_KEY) || '{}'); } catch (e) { /* 무시 */ }
+      Object.keys(saved).forEach((key) => {
+        const col = getCol(key);
+        if (col && saved[key] > 0) col.style.width = saved[key] + 'px';
+      });
+      return saved;
+    }
+
+    function saveWidth(key, width) {
+      let saved = {};
+      try { saved = JSON.parse(localStorage.getItem(COL_STORAGE_KEY) || '{}'); } catch (e) { /* 무시 */ }
+      saved[key] = width;
+      localStorage.setItem(COL_STORAGE_KEY, JSON.stringify(saved));
+    }
+
+    // 셀 내용 실제 필요 폭 측정 (캔버스 텍스트 측정 — DOM 리플로우 없이 빠름)
+    const _measureCanvas = document.createElement('canvas');
+    const _measureCtx = _measureCanvas.getContext('2d');
+    function textWidth(text, font) {
+      _measureCtx.font = font;
+      return _measureCtx.measureText(text || '').width;
+    }
+
+    // 열 헤더 라벨 (언어별) — 필터 팝업 제목과 자동맞춤 폭 계산 양쪽에서 재사용
+    const COL_LABELS = LANG === 'en'
+      ? { code: 'CODE', name: 'NAME', debit: 'Debit', credit: 'Credit', memo: 'Memo' }
+      : { code: '계정코드 (CODE)', name: '계정명 (NAME)', debit: '차변 (Debit)', credit: '대변 (Credit)', memo: 'Memo (비고)' };
+
+    // 열의 내용에 맞춰 필요한 너비 계산 (숫자가 커서 잘리는 경우 등 최적화용)
+    function computeFitWidth(key) {
+      const font = key === 'code' ? '12px monospace' : '12px sans-serif';
+      let max = textWidth(COL_LABELS[key], font);
+      for (let i = 0; i < ROWS; i++) {
+        const el = document.getElementById(key + '-' + i);
+        if (!el || !el.value) continue;
+        const w = textWidth(el.value, font);
+        if (w > max) max = w;
+      }
+      const padding = 24; // 좌우 padding(6px*2) + 여유
+      return Math.max(COL_MIN_WIDTH[key], Math.min(320, Math.ceil(max + padding)));
+    }
+
+    // 자동 최적화 적용 — 매 방문 시 현재 데이터 기준으로 다시 계산(신선도 유지), 저장은 하지 않음.
+    // 사용자가 드래그/더블클릭으로 직접 조정한 값만 saveWidth()로 기억한다.
+    function autoFitColumn(key, { persist = false } = {}) {
+      const target = computeFitWidth(key);
+      const col = getCol(key);
+      if (col) col.style.width = target + 'px';
+      if (persist) saveWidth(key, target);
+    }
+
+    function initColumnResize() {
+      document.querySelectorAll('#tb-head [data-resize-col]').forEach((th) => {
+        const key = th.dataset.resizeCol;
+        const col = getCol(key);
+        if (!col) return;
+
+        const handle = document.createElement('div');
+        handle.style.cssText = 'position:absolute;right:-3px;top:0;bottom:0;width:6px;cursor:col-resize;z-index:21;';
+        handle.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          // <col> 요소는 getBoundingClientRect()가 브라우저마다 부정확할 수 있어(0이 되거나 실제
+          // 렌더 폭과 어긋남) 드래그 시작 순간 갑자기 확 넓어지는 원인이 됐음.
+          // 실제로 그려지는 th(헤더 셀)의 폭을 기준으로 삼아야 시작 지점이 항상 정확함.
+          const startX = ev.clientX;
+          const startWidth = th.getBoundingClientRect().width;
+          // 드래그 중 텍스트 선택/커서 깜빡임 방지
+          document.body.style.userSelect = 'none';
+          document.body.style.cursor = 'col-resize';
+
+          function onMove(mv) {
+            const next = Math.max(COL_MIN_WIDTH[key] || 40, Math.round(startWidth + (mv.clientX - startX)));
+            col.style.width = next + 'px';
+          }
+          function onUp() {
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+            document.body.style.userSelect = '';
+            document.body.style.cursor = '';
+            saveWidth(key, Math.round(col.getBoundingClientRect().width));
+          }
+          document.addEventListener('mousemove', onMove);
+          document.addEventListener('mouseup', onUp);
+        });
+        // 더블클릭 시 현재 데이터에 맞춰 자동 최적화 (숫자가 커서 잘릴 때 유용) — 명시적 조정이므로 기억함
+        handle.addEventListener('dblclick', () => autoFitColumn(key, { persist: true }));
+        th.appendChild(handle);
+      });
+    }
+
+    // ── No. 열 클릭 → 행 전체 선택 ─────────────────────────────────
+    let tbSelectedRow = null;
+
+    function tbSetRowSelected(i, on) {
+      const tr = document.getElementById('tr-' + i);
+      if (!tr) return;
+      Array.from(tr.children).forEach((td) => {
+        td.style.boxShadow = on ? 'inset 0 0 0 2px #2563eb' : '';
+      });
+    }
+
+    function tbSelectRow(i) {
+      if (tbSelectedRow === i) {           // 같은 행 다시 클릭 → 선택 해제
+        tbSetRowSelected(i, false);
+        tbSelectedRow = null;
+        return;
+      }
+      if (tbSelectedRow !== null) tbSetRowSelected(tbSelectedRow, false);
+      tbSetRowSelected(i, true);
+      tbSelectedRow = i;
+    }
+    window.tbSelectRow = tbSelectRow;
+
+    function tbDeleteSelectedRow() {
+      if (tbSelectedRow === null) { alert(T.selectRowFirst); return; }
+      if (READONLY) return;
+      const i = tbSelectedRow;
+      if (!confirm(T.deleteRowConfirm(i + 1))) return;
+      setRow(i, '', '', '', '', '');
+      tbSetRowSelected(i, false);
+      tbSelectedRow = null;
+      updateSums();
+      tbApplyRowVisibility();
+    }
+    window.tbDeleteSelectedRow = tbDeleteSelectedRow;
+
+    // Delete/Backspace 키로 선택된 행 삭제 — 셀 편집 중(입력창에 포커스)일 때는 일반 텍스트
+    // 삭제로 동작해야 하므로 그 경우엔 무시하고, 포커스가 없을 때만(No. 클릭 직후 등) 반응한다.
+    document.addEventListener('keydown', (ev) => {
+      if (READONLY) return;
+      if (ev.key !== 'Delete' && ev.key !== 'Backspace') return;
+      if (tbSelectedRow === null) return;
+      const active = document.activeElement;
+      if (active && active.tagName === 'INPUT') return;
+      ev.preventDefault();
+      tbDeleteSelectedRow();
+    });
+
+    // ── 열 필터 (계정코드·계정명·차변·대변) — Excel 자동필터 방식 ──────
+    const TB_BLANK = T.blank;
+    const tbColFilters = {};   // colKey -> Set(허용값) | 없으면 전체 허용
+    let tbFltCurrentCol = null;
+    let tbFltAllValues = [];
+
+    function tbGetColValue(colKey, i) {
+      const el = document.getElementById(colKey + '-' + i);
+      const raw = (el ? el.value : '').trim();
+      return raw === '' ? TB_BLANK : raw;
+    }
+
+    function tbCollectDistinct(colKey) {
+      const seen = new Set();
+      const result = [];
+      for (let i = 0; i < ROWS; i++) {
+        const v = tbGetColValue(colKey, i);
+        if (!seen.has(v)) { seen.add(v); result.push(v); }
+      }
+      const withoutBlank = result.filter((v) => v !== TB_BLANK)
+        .sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
+      return result.includes(TB_BLANK) ? [...withoutBlank, TB_BLANK] : withoutBlank;
+    }
+
+    function tbOutsideClickHandler(e) {
+      const popup = document.getElementById('tb-filter-popup');
+      if (popup && !popup.contains(e.target) && !e.target.classList.contains('tb-flt-arrow')) {
+        tbFilterClose();
+      }
+    }
+
+    window.tbOpenFilter = function (colKey, triggerEl) {
+      tbFltCurrentCol = colKey;
+      const popup = document.getElementById('tb-filter-popup');
+      document.getElementById('tb-flt-title').textContent = COL_LABELS[colKey] || colKey;
+      tbFltAllValues = tbCollectDistinct(colKey);
+      document.getElementById('tb-flt-search').value = '';
+      tbRenderFilterList(tbFltAllValues);
+
+      const rect = triggerEl.getBoundingClientRect();
+      popup.style.visibility = 'hidden';
+      popup.style.display = 'block';
+      const pw = popup.offsetWidth || 220;
+      const ph = popup.offsetHeight || 280;
+      let left = rect.left;
+      let top = rect.bottom + 2;
+      if (left + pw > window.innerWidth - 10) left = window.innerWidth - pw - 10;
+      if (top + ph > window.innerHeight - 10) top = rect.top - ph - 2;
+      popup.style.left = left + 'px';
+      popup.style.top = top + 'px';
+      popup.style.visibility = 'visible';
+
+      setTimeout(() => document.addEventListener('click', tbOutsideClickHandler), 100);
+    };
+
+    function tbRenderFilterList(values) {
+      const list = document.getElementById('tb-flt-list');
+      const active = tbColFilters[tbFltCurrentCol] || null;  // null = 전체 허용
+      const searchVal = (document.getElementById('tb-flt-search').value || '').toLowerCase();
+      list.innerHTML = '';
+      let allChecked = true;
+      values.forEach((val) => {
+        if (searchVal && !String(val).toLowerCase().includes(searchVal)) return;
+        const isChecked = active === null || active.has(val);
+        if (!isChecked) allChecked = false;
+        const label = document.createElement('label');
+        label.style.cssText = 'display:flex;align-items:center;gap:5px;cursor:pointer;padding:2px 0;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.value = val; cb.checked = isChecked; cb.style.flexShrink = '0';
+        cb.addEventListener('change', () => {
+          const checks = document.querySelectorAll('#tb-flt-list input[type=checkbox]');
+          document.getElementById('tb-flt-all').checked = Array.from(checks).every((c) => c.checked);
+        });
+        const span = document.createElement('span');
+        span.textContent = val; span.style.overflow = 'hidden'; span.style.textOverflow = 'ellipsis';
+        label.appendChild(cb); label.appendChild(span);
+        list.appendChild(label);
+      });
+      document.getElementById('tb-flt-all').checked = allChecked;
+    }
+
+    window.tbFilterSearchChanged = function () { tbRenderFilterList(tbFltAllValues); };
+
+    window.tbFilterToggleAll = function (checked) {
+      document.querySelectorAll('#tb-flt-list input[type=checkbox]').forEach((cb) => { cb.checked = checked; });
+    };
+
+    window.tbFilterApply = function () {
+      const checked = Array.from(document.querySelectorAll('#tb-flt-list input[type=checkbox]:checked')).map((cb) => cb.value);
+      if (checked.length === tbFltAllValues.length) {
+        delete tbColFilters[tbFltCurrentCol];   // 전체 선택 상태 = 필터 없음과 동일
+      } else {
+        tbColFilters[tbFltCurrentCol] = new Set(checked);
+      }
+      tbFilterClose();
+      tbApplyRowVisibility();
+      tbUpdateFilterStatus();
+    };
+
+    window.tbFilterCancel = function () { tbFilterClose(); };
+
+    function tbFilterClose() {
+      const popup = document.getElementById('tb-filter-popup');
+      if (popup) popup.style.display = 'none';
+      document.removeEventListener('click', tbOutsideClickHandler);
+    }
+    window.tbFilterClose = tbFilterClose;
+
+    function tbApplyRowVisibility() {
+      const activeCols = Object.keys(tbColFilters);
+      for (let i = 0; i < ROWS; i++) {
+        const tr = document.getElementById('tr-' + i);
+        if (!tr) continue;
+        let visible = true;
+        for (const col of activeCols) {
+          const allowed = tbColFilters[col];
+          if (allowed && !allowed.has(tbGetColValue(col, i))) { visible = false; break; }
+        }
+        tr.style.display = visible ? '' : 'none';
+      }
+    }
+
+    function tbUpdateFilterStatus() {
+      const statusEl = document.getElementById('tb-filter-status');
+      if (!statusEl) return;
+      const n = Object.keys(tbColFilters).length;
+      statusEl.textContent = n > 0
+        ? (LANG === 'en' ? `${n} filter(s) applied` : `필터 ${n}개 적용 중`)
+        : '';
+    }
+
+    window.tbClearFilters = function () {
+      Object.keys(tbColFilters).forEach((k) => delete tbColFilters[k]);
+      tbApplyRowVisibility();
+      tbUpdateFilterStatus();
+    };
+
+    function initColumnFilters() {
+      document.querySelectorAll('.tb-flt-arrow').forEach((el) => {
+        el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          tbOpenFilter(el.dataset.flt, el);
+        });
+      });
+    }
+
+    // ── 초기화 실행 ───────────────────────────────────────────────
+    buildGrid();
+    loadExisting();
+    updateSums();
+    initColumnResize();
+    initColumnFilters();
+
+    // 열 너비는 항상 고정 비율(10:40:15:15:80)이 기본값 — 사용자가 드래그/더블클릭으로
+    // 직접 조정한 열이 있을 때만 그 값으로 덮어쓴다 (자동 확대는 더 이상 페이지 로드 시 실행하지 않음:
+    // 매번 자동으로 넓어지면 계정명 열이 비정상적으로 커 보이는 문제가 있었음 — 더블클릭으로 필요할 때만 최적화).
+    applySavedWidths();
+
+    // TB 스크롤 영역 뷰포트 맞춤
+    (function() {
+      const wrap = document.getElementById('tb-scroll');
+      if (!wrap) return;
+      function fit() {
+        const top = Math.max(0, wrap.getBoundingClientRect().top);
+        wrap.style.maxHeight = Math.max(200, Math.floor(window.innerHeight - top - 4)) + 'px';
+      }
+      fit();
+      window.addEventListener('resize', fit);
+      window.addEventListener('scroll', fit, { passive: true });
+    })();
+  })();
+  </script>
+
+  {# ===== FS01 / FS02 탭 ===== #}
+  {% elif tab in ('fs01', 'fs02') %}
+  {% set lang = request.cookies.get('lang', 'ko') %}
+  {# FS 탭: 전체 창 너비 사용 #}
+  <script>(function(){ var m=document.querySelector('main'); if(m){m.style.maxWidth='none';m.style.paddingLeft='8px';m.style.paddingRight='8px';} })();</script>
+  <div class="p-0">
+
+    <!-- 상단 툴바 -->
+    <div class="flex items-center gap-4 px-4 py-2 bg-gray-50 border-b text-xs text-gray-500">
+      <span>
+        {% if lang == 'en' %}
+          <b style="color:#1F4E79">■</b> Lv1 &nbsp;
+          <b style="color:#2E75B6">■</b> Lv2 &nbsp;
+          <b style="color:#4472C4">■</b> Lv3 &nbsp;
+          <b style="color:#9DC3E6">■</b> Lv4 &nbsp;
+          □ Detail &nbsp;
+          <b style="color:#dc2626">■</b> Unexplained &nbsp;
+          <b style="color:#ca8a04">■</b> Explained
+        {% else %}
+          <b style="color:#1F4E79">■</b> 1단계 &nbsp;
+          <b style="color:#2E75B6">■</b> 2단계 &nbsp;
+          <b style="color:#4472C4">■</b> 3단계 &nbsp;
+          <b style="color:#9DC3E6">■</b> 4단계 &nbsp;
+          □ 상세 &nbsp;
+          <b style="color:#dc2626">■</b> 미소명 &nbsp;
+          <b style="color:#ca8a04">■</b> 소명완료
+        {% endif %}
+      </span>
+      <span class="ml-auto flex items-center gap-2">
+        {% if current_user.role == 'admin' and not readonly %}
+        <button onclick="hqConfirmAll(true)"
+                class="bg-green-600 hover:bg-green-700 text-white text-xs px-3 py-1 rounded font-semibold"
+                title="{% if lang == 'en' %}Mark all visible rows as HQ Reviewed{% else %}보이는 행 전체 HQ 검토 완료{% endif %}">
+          ✓ All Reviewed
+        </button>
+        <button onclick="hqConfirmAll(false)"
+                class="bg-gray-400 hover:bg-gray-500 text-white text-xs px-3 py-1 rounded"
+                title="{% if lang == 'en' %}Clear all HQ Reviewed{% else %}전체 HQ 검토 취소{% endif %}">
+          ✗ Clear
+        </button>
+        <button id="hq-save-btn" onclick="saveHqReviewBatch()"
+                class="bg-blue-900 hover:bg-blue-800 text-white text-xs px-3 py-1 rounded font-semibold"
+                title="{% if lang == 'en' %}Save all checked HQ Reviewed changes{% else %}체크한 HQ Reviewed 변경사항을 저장{% endif %}">
+          {% if lang == 'en' %}Save HQ Reviewed{% else %}HQ 승인 저장{% endif %}
+        </button>
+        {% endif %}
+        {% if sheet == 'FS01' and show_krw %}
+        <button type="submit" form="equity-krw-form"
+                class="bg-blue-900 hover:bg-blue-800 text-white text-xs px-3 py-1 rounded font-semibold"
+                title="{% if lang == 'en' %}Excel copy-paste supported for Equity rows{% else %}자본 항목은 엑셀에서 복사한 값을 붙여넣을 수 있습니다{% endif %}">
+          {% if lang == 'en' %}Save Equity (KRW){% else %}자본 KRW 저장{% endif %}
+        </button>
+        {% endif %}
+        <span id="remark-status" class="text-green-600 font-medium"></span>
+      </span>
+    </div>
+
+    <!-- TB / HQ 상태 안내 배너 -->
+    {% if not has_tb and has_hq %}
+    <div style="background:#fffbeb;border-bottom:1px solid #fde68a;padding:6px 16px;font-size:11px;color:#92400e;display:flex;align-items:center;gap:8px;">
+      <span>⚠</span>
+      <span>
+        {% if lang == 'en' %}
+          HQ Reported figures loaded. Audited (TB) not entered yet — Variance equals the full HQ amount.
+        {% else %}
+          HQ 보고 수치가 로드됐습니다. 감사 시산표(TB)가 아직 입력되지 않아 차이(Variance)에 HQ 보고 수치 전체가 표시됩니다.
+        {% endif %}
+      </span>
+      {% if current_user.role != 'admin' %}
+      <a href="/work/{{ period.id }}/{{ company.id }}?tab=tb"
+         style="margin-left:auto;color:#1d4ed8;font-weight:600;white-space:nowrap;text-decoration:none;">
+        {% if lang == 'en' %}Go to TB Entry{% else %}TB 입력하러 가기{% endif %} →
+      </a>
+      {% endif %}
+    </div>
+    {% elif not has_tb and not has_hq %}
+    <div style="background:#f9fafb;border-bottom:1px solid #e5e7eb;padding:6px 16px;font-size:11px;color:#9ca3af;display:flex;align-items:center;gap:8px;">
+      <span>
+        {% if lang == 'en' %}
+          No HQ Reported data for this period. Ask admin to upload the consolidation package.
+        {% else %}
+          이 기간의 HQ 보고 데이터가 없습니다. 관리자에게 연결패키지 업로드를 요청하세요.
+        {% endif %}
+      </span>
+    </div>
+    {% endif %}
+
+    {% if sheet == 'FS01' and show_krw %}
+    <form id="equity-krw-form" method="post" action="/work/{{ period.id }}/{{ company.id }}/equity-krw/save"></form>
+    {% endif %}
+
+    <!-- FS 테이블 -->
+    <div id="fs-table-wrap" style="overflow-x:auto; overflow-y:auto; max-height:calc(100vh - 185px);">
+      <table style="border-collapse:collapse; width:100%; table-layout:fixed;" class="text-xs fs-table">
+        <colgroup>
+          <col style="width:90px;" />   <!-- CODE -->
+          <col style="width:28px;" />   <!-- Level 1 (narrow indent) -->
+          <col style="width:28px;" />   <!-- Level 2 (narrow indent) -->
+          <col style="width:28px;" />   <!-- Level 3 (narrow indent) -->
+          <col style="width:28px;" />   <!-- Level 4 (narrow indent) -->
+          <col />                       <!-- Level 5/Account Name (auto width) -->
+          <col style="width:130px;" />  <!-- Reported Figures -->
+          <col style="width:130px;" />  <!-- Audited Figures -->
+          <col data-var-col style="width:110px;" />  <!-- Variance -->
+          <col style="width:50px;" />   <!-- Type badge -->
+          {% if not readonly %}<col style="width:100px;" />{% endif %} <!-- 구분 (Category) -->
+          {% if not readonly %}<col style="width:400px;" />{% endif %} <!-- Remarks (소명) -->
+          {% if not readonly %}<col style="width:75px;" />{% endif %} <!-- HQ Reviewed -->
+          {% if show_krw %}
+          <col style="width:130px;" />  <!-- Reported Figures (KRW) -->
+          <col style="width:130px;" />  <!-- Audited Figures (KRW) -->
+          <col style="width:110px;" />  <!-- Variance (KRW) -->
+          {% endif %}
+        </colgroup>
+        <thead id="fs-thead">
+          {# 헤더 1행: CODE(r2) | Level(c6) | Reported(r2) | Audited(r2) | Variance(r2) | Type(r2) | Remarks(r2) #}
+          <tr id="fs-hdr-row1">
+            <th rowspan="2" style="background:#1F4E79;color:white;border:1px solid #144166;padding:5px 4px;text-align:center;font-size:10px;white-space:nowrap;cursor:pointer;"
+                data-flt-col-hdr="code" onclick="openColFilter('code', this)">
+              GROUP<br>COA No.<span style="font-size:8px;opacity:0.7;margin-left:2px;">▼</span>
+            </th>
+            <th colspan="5" style="background:#1F4E79;color:white;border:1px solid #144166;padding:5px 6px;text-align:center;font-size:12px;font-weight:700;">
+              Level
+            </th>
+            {# Reported 열 위: HQ가 보고한 값 자체의 회계등식(자산=부채+자본) 충족 여부.
+               Audited 열 위: TB(감사시산표) 차대변 합계 일치 여부. 서로 다른 데이터 출처라 별도 판정. #}
+            {% if sheet == 'FS01' %}
+              {% if not has_hq %}
+                {% set reported_badge = '<span style="color:#cbd5e1;">HQ ' ~ ('not uploaded' if lang == 'en' else '미보고') ~ '</span>' %}
+              {% elif reported_balanced %}
+                {% set reported_badge = '<span style="color:#86efac;">✓ ' ~ ('Balanced' if lang == 'en' else '차대변 일치') ~ '</span>' %}
+              {% else %}
+                {% set reported_badge = '<span style="color:#fca5a5;">⚠ ' ~ ('Unbalanced' if lang == 'en' else '차대변 불일치') ~ ' (' ~ '{:,.2f}'.format(reported_diff) ~ ')</span>' %}
+              {% endif %}
+              {% if not has_tb %}
+                {% set audited_badge = '<span style="color:#cbd5e1;">TB ' ~ ('not entered' if lang == 'en' else '미입력') ~ '</span>' %}
+              {% elif tb_balanced %}
+                {% set audited_badge = '<span style="color:#86efac;">✓ ' ~ ('Balanced' if lang == 'en' else '차대변 일치') ~ '</span>' %}
+              {% else %}
+                {% set audited_badge = '<span style="color:#fca5a5;">⚠ ' ~ ('Unbalanced' if lang == 'en' else '차대변 불일치') ~ ' (' ~ '{:,.2f}'.format(tb_diff) ~ ')</span>' %}
+              {% endif %}
+            {% else %}
+              {% set reported_badge = '<span style="color:white;">Amount</span>' %}
+              {% set audited_badge = reported_badge %}
+            {% endif %}
+            <th style="background:#1F4E79;border:1px solid #144166;padding:3px 6px;text-align:center;font-size:10px;font-weight:600;white-space:nowrap;">
+              {{ reported_badge | safe }}
+            </th>
+            <th style="background:#1F4E79;border:1px solid #144166;padding:3px 6px;text-align:center;font-size:10px;font-weight:600;white-space:nowrap;">
+              {{ audited_badge | safe }}
+            </th>
+            <th rowspan="2" style="background:#1F4E79;color:white;border:1px solid #144166;padding:5px 6px;text-align:center;white-space:nowrap;cursor:pointer;"
+                data-flt-col-hdr="variance" onclick="openColFilter('variance', this)">
+              {% if lang == 'en' %}Variance{% else %}차이{% endif %}<span style="font-size:8px;opacity:0.7;margin-left:2px;">▼</span>
+            </th>
+            <th rowspan="2" style="background:#1F4E79;color:white;border:1px solid #144166;padding:3px 2px;text-align:center;font-size:10px;cursor:pointer;"
+                data-flt-col-hdr="type" onclick="openColFilter('type', this)">
+              {% if lang == 'en' %}Type{% else %}유형{% endif %}<span style="font-size:8px;opacity:0.7;margin-left:2px;">▼</span>
+            </th>
+            {% if not readonly %}
+            <th rowspan="2" style="background:#1F4E79;color:white;border:1px solid #144166;padding:3px 4px;text-align:center;font-size:10px;white-space:nowrap;cursor:pointer;"
+                data-flt-col-hdr="category" onclick="openColFilter('category', this)">
+              {% if lang == 'en' %}Category{% else %}구분{% endif %}<span style="font-size:8px;opacity:0.7;margin-left:2px;">▼</span>
+            </th>
+            <th rowspan="2" style="background:#1F4E79;color:white;border:1px solid #144166;padding:5px 6px;text-align:left;cursor:pointer;"
+                data-flt-col-hdr="remark" onclick="openColFilter('remark', this)">
+              {% if lang == 'en' %}Remarks{% else %}소명{% endif %}<span style="font-size:8px;opacity:0.7;margin-left:2px;">▼</span>
+            </th>
+            <th rowspan="2" style="background:#1F4E79;color:white;border:1px solid #144166;padding:3px 4px;text-align:center;font-size:9px;white-space:nowrap;vertical-align:middle;cursor:pointer;"
+                data-flt-col-hdr="hq" onclick="openColFilter('hq', this)">
+              HQ<br>Reviewed<span style="font-size:8px;opacity:0.7;margin-left:2px;">▼</span>
+            </th>
+            {% endif %}
+            {% if show_krw %}
+            <th rowspan="2" style="background:#0f3d1f;color:white;border:1px solid #144166;padding:5px 6px;text-align:center;font-size:10px;white-space:nowrap;">
+              {% if lang == 'en' %}Reported<br>(KRW){% else %}보고수치<br>(KRW){% endif %}
+            </th>
+            <th rowspan="2" style="background:#0f3d1f;color:white;border:1px solid #144166;padding:5px 6px;text-align:center;font-size:10px;white-space:nowrap;">
+              {% if lang == 'en' %}Audited<br>(KRW){% else %}감사수치<br>(KRW){% endif %}
+            </th>
+            <th rowspan="2" style="background:#0f3d1f;color:white;border:1px solid #144166;padding:5px 6px;text-align:center;font-size:10px;white-space:nowrap;">
+              {% if lang == 'en' %}Variance<br>(KRW){% else %}차이<br>(KRW){% endif %}
+            </th>
+            {% endif %}
+          </tr>
+          {# 헤더 2행: 레벨 번호 1~5 (클릭으로 해당 레벨 필터) + Reported/Audited 컬럼명 #}
+          <tr id="fs-hdr-row2">
+            {% for lv_num in [1,2,3,4,5] %}
+            <th id="lv-hdr-{{ lv_num }}"
+                data-flt-col="level"
+                title="{% if lang == 'en' %}Filter Level {{ lv_num }}{% else %}레벨{{ lv_num }} 필터{% endif %}"
+                style="background:#2E6099;color:white;border:1px solid #144166;padding:2px 1px;text-align:center;font-size:11px;font-weight:700;cursor:pointer;user-select:none;line-height:1.2;vertical-align:top;"
+                onclick="openColFilter('level', this)">
+              <div style="font-size:11px;font-weight:700;">{{ lv_num }}</div>
+              <div class="flt-arrow" style="font-size:7px;opacity:0.8;margin-top:1px;">▼</div>
+            </th>
+            {% endfor %}
+            <th style="background:#2E6099;color:white;border:1px solid #144166;padding:4px 6px;text-align:center;font-size:11px;cursor:pointer;"
+                data-flt-col-hdr="reported" onclick="openColFilter('reported', this)">
+              Reported Figures<span style="font-size:8px;opacity:0.7;margin-left:2px;">▼</span>
+            </th>
+            <th style="background:#2E6099;color:white;border:1px solid #144166;padding:4px 6px;text-align:center;font-size:11px;cursor:pointer;"
+                data-flt-col-hdr="audited" onclick="openColFilter('audited', this)">
+              Audited Figures<span style="font-size:8px;opacity:0.7;margin-left:2px;">▼</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {% if not rows %}
+          <tr><td colspan="20" style="padding:32px;text-align:center;color:#9ca3af;">
+            {% if lang == 'en' %}No COA data. Ask admin to upload consolidation package.{% else %}COA 데이터가 없습니다. 관리자에게 연결패키지 업로드를 요청하세요.{% endif %}
+          </td></tr>
+          {% endif %}
+
+          {% set eq_ns = namespace(idx=0) %}
+          {% for row in rows %}
+            {# 레벨별 코드 배경색 #}
+            {% if row.level == 1 %}
+              {% set code_bg = '#1F4E79' %}{% set code_fg = 'white' %}{% set row_fw = '700' %}
+            {% elif row.level == 2 %}
+              {% set code_bg = '#2E75B6' %}{% set code_fg = 'white' %}{% set row_fw = '600' %}
+            {% elif row.level == 3 %}
+              {% set code_bg = '#4472C4' %}{% set code_fg = 'white' %}{% set row_fw = '600' %}
+            {% elif row.level == 4 %}
+              {% set code_bg = '#9DC3E6' %}{% set code_fg = '#1F4E79' %}{% set row_fw = '500' %}
+            {% else %}
+              {% if row.diff_code == 'UNEXPLAINED' and row.variance != 0 %}
+                {% set code_bg = '#FFCCCC' %}{% set code_fg = '#7f1d1d' %}
+              {% elif row.variance != 0 and row.diff_code not in ('NONE', '') %}
+                {% set code_bg = '#FFFACD' %}{% set code_fg = '#713f12' %}
+              {% else %}
+                {% set code_bg = '#F2F2F2' %}{% set code_fg = '#374151' %}
+              {% endif %}
+              {% set row_fw = '400' %}
+            {% endif %}
+
+            {# 행 배경색 #}
+            {% if row.level == 1 %}{% set row_bg = '#D6E4F0' %}
+            {% elif row.level == 2 %}{% set row_bg = '#E8F2FB' %}
+            {% elif row.level == 3 %}{% set row_bg = '#EEF6FF' %}
+            {% elif row.level == 4 %}{% set row_bg = '#F5FBFF' %}
+            {% else %}
+              {% if row.diff_code == 'UNEXPLAINED' and row.variance != 0 %}{% set row_bg = '#FFE4E4' %}
+              {% elif row.variance != 0 and row.diff_code not in ('NONE','') %}{% set row_bg = '#FFFCE8' %}
+              {% else %}{% set row_bg = 'white' %}{% endif %}
+            {% endif %}
+
+            {# 계정명 (언어 선택 + fallback) #}
+            {% set acct_name = (row.name_en if lang == 'en' else row.name_ko) or row.account_name or '' %}
+
+            {# X/Y/Z 코드 여부 (GAAP 자동 선택) #}
+            {% set is_xyz = row.account_code and row.account_code[0]|upper in ['X','Y','Z'] %}
+
+            {# 소명 대상 행 판정 — Type·구분·소명·HQ Reviewed 전부 이 조건을 공유한다:
+               - level5(리프) + 차이가 실질적(절대값 1.00 이상)일 때만
+               - FS02에서 값을 끌어오는 FS01 연동 계정(예: 33101025)은 FS02에서 이미 소명하므로 제외 #}
+            {% set is_linked = row.account_code in linked_from_fs02 %}
+            {% set show_remark_input = row.level == 5 and row.variance != 0 and (row.variance | abs) >= 1 and not is_linked %}
+            {% set show_remark_readonly = row.level == 5 and row.remark_text and not show_remark_input and not is_linked %}
+
+            <tr data-level="{{ row.level }}"
+                data-flt-code="{{ row.account_code or '' }}"
+                data-flt-name="{{ acct_name | replace('"', '&quot;') }}"
+                data-flt-reported="{{ row.reported }}"
+                data-flt-audited="{{ row.audited }}"
+                data-flt-variance="{{ row.variance }}"
+                data-flt-type="{{ 'Confirmed' if row.hq_reviewed else ('Open' if row.diff_code == 'UNEXPLAINED' and row.variance != 0 else (row.diff_code or '')) }}"
+                data-flt-category="{% if row.level == 5 and row.diff_code %}{% if row.diff_code == 'GAAP_DIFF' %}GAAP ADJ.{% elif row.diff_code == 'AUDIT_ADJ' %}Audit ADJ.{% elif row.diff_code == 'EXPLAINED' %}Others{% elif row.diff_code == 'UNEXPLAINED' %}{% if lang == 'en' %}Unexplained{% else %}미소명{% endif %}{% endif %}{% endif %}"
+                data-flt-remark="{% if row.remark_text %}{% if lang == 'en' %}Has remark{% else %}소명 있음{% endif %}{% elif row.level == 5 and row.variance != 0 %}{% if lang == 'en' %}No remark{% else %}소명 없음{% endif %}{% endif %}"
+                data-flt-hq="{% if row.hq_reviewed %}Reviewed{% elif row.level == 5 and row.variance != 0 %}Unreviewed{% endif %}"
+                style="background:{{ row_bg }};border-bottom:1px solid rgba(0,0,0,0.06);font-weight:{{ row_fw }};height:26px;">
+              <!-- 계정코드 -->
+              <td style="padding:2px 5px;font-family:monospace;font-size:11px;background:{{ code_bg }};color:{{ code_fg }};border-right:2px solid rgba(0,0,0,0.15);white-space:nowrap;text-align:center;overflow:hidden;">
+                {{ row.account_code or '' }}
+              </td>
+
+              {# 레벨별 계정명 + colspan 병합: 상위 레벨일수록 넓게 (총 5열) #}
+              {% if row.level == 1 %}
+                <td colspan="5" style="padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-right:1px solid rgba(0,0,0,0.12);">{{ acct_name }}</td>
+              {% elif row.level == 2 %}
+                <td style="padding:0;border-right:none;"></td>
+                <td colspan="4" style="padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-right:1px solid rgba(0,0,0,0.12);">{{ acct_name }}</td>
+              {% elif row.level == 3 %}
+                <td style="padding:0;border-right:none;"></td>
+                <td style="padding:0;border-right:none;"></td>
+                <td colspan="3" style="padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-right:1px solid rgba(0,0,0,0.12);">{{ acct_name }}</td>
+              {% elif row.level == 4 %}
+                <td style="padding:0;border-right:none;"></td>
+                <td style="padding:0;border-right:none;"></td>
+                <td style="padding:0;border-right:none;"></td>
+                <td colspan="2" style="padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-right:1px solid rgba(0,0,0,0.12);">{{ acct_name }}</td>
+              {% else %}
+                {# level 5 (leaf) : 5번째 열에만 표시 — data-lv5로 너비 자동측정 #}
+                <td style="padding:0;border-right:none;"></td>
+                <td style="padding:0;border-right:none;"></td>
+                <td style="padding:0;border-right:none;"></td>
+                <td style="padding:0;border-right:none;"></td>
+                <td data-lv5 style="padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-right:1px solid rgba(0,0,0,0.12);">{{ acct_name }}</td>
+              {% endif %}
+
+              <!-- Reported Figures — Lv1/Lv2 소계가 자기 자식들의 Reported 합계와 안 맞으면
+                   같은 셀 안에 그 차이 금액을 숫자 위에 작은 빨간 글씨로 표시 (별도 열 추가 안 함) -->
+              <td style="padding:2px 10px;text-align:right;font-family:monospace;border-right:1px solid rgba(0,0,0,0.08);white-space:nowrap;">
+                {% if row.reported_check_diff is not none %}
+                  <div style="color:#dc2626;font-size:9px;line-height:1.3;font-weight:700;">{{ "{:,.2f}".format(row.reported_check_diff) }}</div>
+                {% endif %}
+                {% if row.reported != 0 %}{{ "{:,.2f}".format(row.reported) }}{% else %}-{% endif %}
+              </td>
+              <!-- Audited Figures -->
+              <td style="padding:2px 10px;text-align:right;font-family:monospace;border-right:1px solid rgba(0,0,0,0.08);white-space:nowrap;">
+                {% if row.audited != 0 %}{{ "{:,.2f}".format(row.audited) }}{% else %}-{% endif %}
+              </td>
+              <!-- 차이 (우측 정렬) -->
+              <td data-var-cell style="padding:2px 10px;text-align:right;font-family:monospace;font-weight:{% if row.variance != 0 %}600{% else %}400{% endif %};border-right:1px solid rgba(0,0,0,0.08);white-space:nowrap;{% if row.variance != 0 and row.level == 5 %}color:#dc2626;{% endif %}">
+                {% if row.variance != 0 %}{{ "{:,.2f}".format(row.variance) }}{% else %}-{% endif %}
+              </td>
+              <!-- 유형 배지: 소명 대상 행에서만 표시 (변동 미미/FS02 연동 계정은 비활성화) -->
+              <td style="padding:2px 3px;text-align:center;border-right:1px solid rgba(0,0,0,0.08);">
+                {% if show_remark_input %}
+                  {% if row.hq_reviewed %}
+                    <span style="background:#dbeafe;color:#1d4ed8;padding:1px 3px;border-radius:3px;font-size:9px;white-space:nowrap;font-weight:600;">Confirmed</span>
+                  {% elif row.diff_code == 'UNEXPLAINED' and row.variance != 0 %}
+                    <span style="background:#fee2e2;color:#b91c1c;padding:1px 3px;border-radius:3px;font-size:9px;white-space:nowrap;">
+                      {% if lang == 'en' %}Open{% else %}미소명{% endif %}
+                    </span>
+                  {% elif row.diff_code == 'GAAP_DIFF' %}
+                    <span style="background:#ede9fe;color:#6d28d9;padding:1px 3px;border-radius:3px;font-size:9px;white-space:nowrap;">GAAP ADJ.</span>
+                  {% elif row.diff_code == 'AUDIT_ADJ' %}
+                    <span style="background:#ffedd5;color:#c2410c;padding:1px 3px;border-radius:3px;font-size:9px;white-space:nowrap;">Audit ADJ.</span>
+                  {% elif row.diff_code == 'EXPLAINED' %}
+                    <span style="background:#dcfce7;color:#15803d;padding:1px 3px;border-radius:3px;font-size:9px;">Others</span>
+                  {% endif %}
+                {% endif %}
+              </td>
+
+              {% if not readonly %}
+              <!-- 구분 (Category): 소명 입력 대상 행에서만 드롭다운 표시 -->
+              <td style="padding:2px 4px;text-align:center;">
+                {% if show_remark_input %}
+                  <select data-code="{{ row.account_code }}"
+                          data-sheet="{{ sheet }}"
+                          class="remark-type"
+                          style="border:1px solid #d1d5db;border-radius:3px;padding:2px 3px;font-size:10px;background:rgba(255,255,255,0.9);outline:none;width:100%;">
+                    <option value="" {% if not row.diff_code and not is_xyz %}selected{% endif %}>{% if lang == 'en' %}Auto{% else %}자동{% endif %}</option>
+                    <option value="GAAP_DIFF" {% if row.diff_code == 'GAAP_DIFF' or (is_xyz and not row.diff_code) %}selected{% endif %}>GAAP ADJ.</option>
+                    <option value="AUDIT_ADJ" {% if row.diff_code == 'AUDIT_ADJ' %}selected{% endif %}>Audit ADJ.</option>
+                    <option value="EXPLAINED" {% if row.diff_code == 'EXPLAINED' %}selected{% endif %}>Others</option>
+                  </select>
+                {% endif %}
+              </td>
+              <!-- 소명: 소명 입력 대상 행에서만 입력란 표시 -->
+              <td style="padding:2px 6px;">
+                {% if show_remark_input %}
+                  <input type="text"
+                         data-code="{{ row.account_code }}"
+                         data-sheet="{{ sheet }}"
+                         value="{{ row.remark_text or '' }}"
+                         title="{{ row.remark_text or '' }}"
+                         placeholder="{% if lang == 'en' %}Enter explanation...{% else %}소명 입력...{% endif %}"
+                         class="remark-input"
+                         style="width:100%;border:1px solid {% if row.diff_code == 'UNEXPLAINED' %}#fca5a5{% else %}#d1d5db{% endif %};border-radius:3px;padding:2px 6px;font-size:11px;background:rgba(255,255,255,0.9);outline:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" />
+                {% elif show_remark_readonly %}
+                  <span title="{{ row.remark_text }}" style="color:#6b7280;font-size:11px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ row.remark_text }}</span>
+                {% endif %}
+              </td>
+              <!-- HQ Reviewed: 소명 대상 행에서만 표시. 관리자는 체크박스로 직접 변경,
+                   일반 사용자는 읽기전용으로만 표시(체크 권한 없음). -->
+              <td style="padding:2px 3px;text-align:center;border-left:1px solid rgba(0,0,0,0.08);">
+                {% if show_remark_input %}
+                  {% if current_user.role == 'admin' %}
+                  <input type="checkbox"
+                         onchange="toggleHqReview('{{ row.account_code }}', this.checked)"
+                         {% if row.hq_reviewed %}checked{% endif %}
+                         data-code="{{ row.account_code }}"
+                         class="hq-review-cb"
+                         style="cursor:pointer;width:14px;height:14px;accent-color:#1d4ed8;" />
+                  {% else %}
+                  <input type="checkbox" disabled {% if row.hq_reviewed %}checked{% endif %}
+                         title="{% if lang == 'en' %}Read-only — admin only{% else %}읽기 전용 — 관리자만 변경 가능{% endif %}"
+                         style="width:14px;height:14px;accent-color:#94a3b8;cursor:not-allowed;" />
+                  {% endif %}
+                {% endif %}
+              </td>
+              {% endif %}
+              {% if show_krw %}
+              {% set is_eq_leaf = row.is_equity and row.level == 5 %}
+              <!-- Reported Figures (KRW) -->
+              <td style="padding:2px 6px;text-align:right;font-family:monospace;border-left:1px solid rgba(0,0,0,0.08);white-space:nowrap;background:#f0fdf4;">
+                {% if is_eq_leaf %}
+                  <input type="text" inputmode="decimal" class="eqkrw-input"
+                         form="equity-krw-form"
+                         name="eqkrw_reported_{{ row.account_code }}"
+                         data-eq-idx="{{ eq_ns.idx }}" data-eq-col="reported"
+                         value="{{ '%.0f'|format(row.reported_krw) if row.reported_krw is not none else '' }}"
+                         style="width:100%;text-align:right;border:1px solid #d1d5db;border-radius:3px;padding:1px 4px;font-size:11px;background:white;" />
+                {% else %}
+                  {% if row.reported_krw is not none %}{{ "{:,.0f}".format(row.reported_krw) }}{% else %}-{% endif %}
+                {% endif %}
+              </td>
+              <!-- Audited Figures (KRW) -->
+              <td style="padding:2px 6px;text-align:right;font-family:monospace;border-left:1px solid rgba(0,0,0,0.08);white-space:nowrap;background:#f0fdf4;">
+                {% if is_eq_leaf %}
+                  <input type="text" inputmode="decimal" class="eqkrw-input"
+                         form="equity-krw-form"
+                         name="eqkrw_audited_{{ row.account_code }}"
+                         data-eq-idx="{{ eq_ns.idx }}" data-eq-col="audited"
+                         value="{{ '%.0f'|format(row.audited_krw) if row.audited_krw is not none else '' }}"
+                         style="width:100%;text-align:right;border:1px solid #d1d5db;border-radius:3px;padding:1px 4px;font-size:11px;background:white;" />
+                {% else %}
+                  {% if row.audited_krw is not none %}{{ "{:,.0f}".format(row.audited_krw) }}{% else %}-{% endif %}
+                {% endif %}
+              </td>
+              {% if is_eq_leaf %}{% set eq_ns.idx = eq_ns.idx + 1 %}{% endif %}
+              <!-- Variance (KRW) -->
+              <td style="padding:2px 6px;text-align:right;font-family:monospace;border-left:1px solid rgba(0,0,0,0.08);white-space:nowrap;{% if row.variance_krw and row.level == 5 %}color:#dc2626;{% endif %}">
+                {% if row.variance_krw is not none %}{{ "{:,.0f}".format(row.variance_krw) }}{% else %}-{% endif %}
+              </td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if show_krw %}
+    <script>
+    /* 자본(Equity) KRW 수기 입력 — 엑셀에서 복사한 값을 첫 셀에 붙여넣으면 순서대로 채워짐 */
+    (function () {
+      var COLS = ["reported", "audited"];
+
+      function cleanNumber(raw) {
+        return raw.trim().replace(/,/g, "");
+      }
+
+      document.querySelectorAll(".eqkrw-input").forEach(function (input) {
+        input.addEventListener("paste", function (e) {
+          var text = (e.clipboardData || window.clipboardData).getData("text");
+          if (!text) return;
+          e.preventDefault();
+
+          var startIdx = parseInt(input.dataset.eqIdx, 10);
+          var startCol = COLS.indexOf(input.dataset.eqCol);
+          var lines = text.replace(/\r/g, "").split("\n").filter(function (l) { return l.length > 0; });
+
+          lines.forEach(function (line, rOffset) {
+            var cells = line.split("\t");
+            cells.forEach(function (cell, cOffset) {
+              var colIdx = startCol + cOffset;
+              if (colIdx >= COLS.length) return;
+              var target = document.querySelector(
+                '.eqkrw-input[data-eq-idx="' + (startIdx + rOffset) + '"][data-eq-col="' + COLS[colIdx] + '"]'
+              );
+              if (target) target.value = cleanNumber(cell);
+            });
+          });
+        });
+      });
+    })();
+    </script>
+    {% endif %}
+
+  <!-- Excel-like filter popup -->
+  <div id="fs-filter-popup" style="display:none;position:fixed;background:white;border:1px solid #c0c0c0;border-radius:3px;box-shadow:0 4px 16px rgba(0,0,0,0.2);z-index:9999;width:220px;font-size:12px;">
+    <div style="background:#1F4E79;color:white;padding:5px 8px;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:space-between;">
+      <span id="flt-popup-title">Filter</span>
+      <button onclick="filterClose()" style="background:none;border:none;color:white;cursor:pointer;font-size:14px;line-height:1;padding:0;">×</button>
+    </div>
+    <div style="padding:6px 8px;border-bottom:1px solid #eee;">
+      <input id="flt-search" type="text" placeholder="Search..." oninput="filterSearchChanged()"
+             style="width:100%;border:1px solid #d1d5db;border-radius:2px;padding:3px 6px;font-size:11px;outline:none;box-sizing:border-box;">
+    </div>
+    <div style="padding:4px 8px;border-bottom:1px solid #eee;">
+      <label style="cursor:pointer;font-size:11px;display:flex;align-items:center;gap:5px;">
+        <input type="checkbox" id="flt-all" onchange="filterToggleAll(this.checked)" checked> (Select All)
+      </label>
+    </div>
+    <div id="flt-list" style="max-height:180px;overflow-y:auto;padding:3px 8px;"></div>
+    <div style="padding:6px 8px;border-top:1px solid #eee;display:flex;gap:6px;justify-content:flex-end;">
+      <button onclick="filterCancel()" style="border:1px solid #d1d5db;background:white;border-radius:2px;padding:3px 12px;font-size:11px;cursor:pointer;">Cancel</button>
+      <button onclick="filterApply()" style="background:#1F4E79;color:white;border:none;border-radius:2px;padding:3px 12px;font-size:11px;cursor:pointer;font-weight:600;">OK</button>
+    </div>
+  </div>
+
+  </div>
+
+  {# ── FS 스크립트: 소명 저장 + 레벨 필터 + Level6 너비 자동조정 ── #}
+  <script>
+  (function(){
+    /* ── 소명 auto-save ── */
+    const PERIOD_ID  = {{ period.id }};
+    const COMPANY_ID = {{ company.id }};
+    const SHEET      = '{{ sheet }}';
+    const LANG       = {{ lang | tojson }};
+    const statusEl   = document.getElementById('remark-status');
+
+    function showStatus(msg, isErr) {
+      if (!statusEl) return;
+      statusEl.textContent = msg;
+      statusEl.style.color = isErr ? '#dc2626' : '#16a34a';
+      setTimeout(() => { statusEl.textContent = ''; }, 3000);
+    }
+
+    async function saveRemark(code, text, diffCode) {
+      const form = new FormData();
+      form.append('sheet', SHEET);
+      form.append('account_code', code);
+      form.append('text', text);
+      form.append('diff_code', diffCode);
+      form.append('csrf_token', getCsrfToken());
+      try {
+        const resp = await fetch(`/work/${PERIOD_ID}/${COMPANY_ID}/remark/ajax`, {
+          method: 'POST', body: form
+        });
+        if (resp.ok) showStatus('✓ {% if lang == "en" %}Saved{% else %}저장됨{% endif %}');
+        else showStatus('{% if lang == "en" %}Save failed{% else %}저장 실패{% endif %}', true);
+      } catch(e) {
+        showStatus('{% if lang == "en" %}Network error{% else %}네트워크 오류{% endif %}', true);
+      }
+    }
+
+    // ── 저장 안 된 변경사항 추적 — 소명 입력/구분 변경 + HQ Reviewed 체크 둘 다 이 플래그를 씀.
+    // 페이지를 떠나려 할 때(탭 전환, 대시보드 이동, 새로고침, 탭 닫기) 저장 여부를 물어본다.
+    let fsDirty = false;
+    function markDirty() { fsDirty = true; }
+    function markClean() { fsDirty = false; }
+
+    document.querySelectorAll('.remark-input').forEach(input => {
+      input.addEventListener('input', () => { input.title = input.value; markDirty(); });
+      input.addEventListener('blur', () => {
+        const code = input.dataset.code;
+        const sel  = document.querySelector(`.remark-type[data-code="${code}"]`);
+        saveRemark(code, input.value, sel ? sel.value : '').then(markClean);
+      });
+    });
+
+    document.querySelectorAll('.remark-type').forEach(sel => {
+      sel.addEventListener('change', () => {
+        markDirty();
+        const code = sel.dataset.code;
+        const inp  = document.querySelector(`.remark-input[data-code="${code}"]`);
+        saveRemark(code, inp ? inp.value : '', sel.value).then(markClean);
+      });
+    });
+
+    // 브라우저 차원의 이탈(탭 닫기·새로고침·주소창 이동) — 커스텀 문구는 최신 브라우저가
+    // 보안상 무시하고 표준 확인창만 띄우지만, 저장 안 된 상태로 조용히 나가는 것은 막아준다.
+    window.addEventListener('beforeunload', (e) => {
+      if (!fsDirty) return;
+      e.preventDefault();
+      e.returnValue = '';
+    });
+
+    // 앱 내부 링크 클릭(탭 전환·대시보드·Excel 다운로드 등) — 우리가 직접 문구를 보여주고
+    // "예"를 누르면 진행 중인 저장을 마무리한 뒤 이동한다.
+    document.addEventListener('click', (e) => {
+      if (!fsDirty) return;
+      const link = e.target.closest('a[href]');
+      if (!link) return;
+      e.preventDefault();
+      const msg = LANG === 'en'
+        ? 'You have unsaved changes. Save before leaving?'
+        : '변경된 내역이 있습니다. 저장하시겠습니까?';
+      if (!confirm(msg)) return;  // 취소 → 페이지에 남음
+      // 포커스가 남아있는 소명 입력란이 있으면 blur시켜 저장 트리거
+      if (document.activeElement && document.activeElement.classList.contains('remark-input')) {
+        document.activeElement.blur();
+      }
+      setTimeout(() => { fsDirty = false; window.location.href = link.href; }, 200);
+    }, true);
+
+    /* ── 열 필터 시스템 (Excel-like) ── */
+    // colKey: 'lv1'~'lv5'(레벨별 계정명 필터), 'code', 'variance', 'type' 등
+    const BLANK_LABEL = LANG === 'en' ? '(Blanks)' : '(필드 값 없음)';
+    const _colFilters = {};
+    let _fltCurrentCol = null;
+    let _fltAllValues = [];
+    let _fltPrevState = null;  // cancel용
+
+    // 필터 성능 캐시: 페이지 로드 시 행 데이터를 미리 추출해 DOM 접근 최소화
+    let _rowCache = null;
+    const _distinctCache = {};
+
+    // 필터 열기
+    window.openColFilter = function(colKey, triggerEl) {
+      // 레벨 버튼: 해당 레벨의 계정명 팝업으로 변환
+      if (colKey === 'level') {
+        const lv = parseInt(triggerEl.id.replace('lv-hdr-', ''), 10);
+        colKey = 'lv' + lv;
+      }
+
+      _fltCurrentCol = colKey;
+      const popup = document.getElementById('fs-filter-popup');
+
+      // 제목
+      const titles = {
+        lv1: 'Level 1', lv2: 'Level 2', lv3: 'Level 3', lv4: 'Level 4', lv5: 'Level 5',
+        code: 'CODE',
+        name: '{% if lang == "en" %}Account Name{% else %}계정명{% endif %}',
+        reported: 'Reported',
+        audited: 'Audited',
+        variance: '{% if lang == "en" %}Variance{% else %}차이{% endif %}',
+        type: '{% if lang == "en" %}Type{% else %}유형{% endif %}',
+        category: '{% if lang == "en" %}Category{% else %}구분{% endif %}',
+        remark: '{% if lang == "en" %}Remarks{% else %}소명{% endif %}',
+        hq: 'HQ Reviewed',
+      };
+      document.getElementById('flt-popup-title').textContent = titles[colKey] || colKey;
+
+      // 기존 선택 상태 저장 (cancel용)
+      _fltPrevState = _colFilters[colKey] ? new Set(_colFilters[colKey]) : null;
+
+      // 구분값 수집
+      _fltAllValues = collectDistinctValues(colKey);
+
+      // 검색창 초기화
+      document.getElementById('flt-search').value = '';
+
+      // 목록 렌더링
+      renderFilterList(_fltAllValues);
+
+      // 팝업 위치 결정 (visibility:hidden으로 먼저 측정 후 표시 → 깜빡임 없음)
+      const rect = triggerEl.getBoundingClientRect();
+      popup.style.visibility = 'hidden';
+      popup.style.display = 'block';
+      const pw = popup.offsetWidth || 220;
+      const ph = popup.offsetHeight || 280;
+      let left = rect.left;
+      let top = rect.bottom + 2;
+      if (left + pw > window.innerWidth - 10) left = window.innerWidth - pw - 10;
+      if (top + ph > window.innerHeight - 10) top = rect.top - ph - 2;
+      popup.style.left = left + 'px';
+      popup.style.top = top + 'px';
+      popup.style.visibility = 'visible';
+
+      // 외부 클릭 닫기 (딜레이 후 등록)
+      setTimeout(() => {
+        document.addEventListener('click', _outsideClickHandler);
+      }, 100);
+    };
+
+    function _outsideClickHandler(e) {
+      const popup = document.getElementById('fs-filter-popup');
+      if (!popup.contains(e.target)) {
+        filterClose();
+        document.removeEventListener('click', _outsideClickHandler);
+      }
+    }
+
+    // 행 데이터를 한 번만 추출해 캐시에 저장
+    function _buildRowCache() {
+      const fmt = n => n !== 0 ? n.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) : '-';
+      _rowCache = Array.from(document.querySelectorAll('.fs-table tbody tr[data-level]')).map(tr => ({
+        tr,
+        level:       parseInt(tr.dataset.level || '0', 10),
+        name:        (tr.dataset.fltName     || '').trim(),
+        code:        (tr.dataset.fltCode     || '').trim(),
+        reportedFmt: fmt(parseFloat(tr.dataset.fltReported  || '0')),
+        auditedFmt:  fmt(parseFloat(tr.dataset.fltAudited   || '0')),
+        varianceFmt: fmt(parseFloat(tr.dataset.fltVariance  || '0')),
+        type:        (tr.dataset.fltType     || '').trim() || BLANK_LABEL,
+        category:    (tr.dataset.fltCategory || '').trim() || BLANK_LABEL,
+        remark:      (tr.dataset.fltRemark   || '').trim() || BLANK_LABEL,
+        hq:          (tr.dataset.fltHq       || '').trim() || BLANK_LABEL,
+      }));
+    }
+
+    function _getRowVal(row, col) {
+      const lvMatch = col.match(/^lv(\d)$/);
+      if (lvMatch) {
+        const lvNum = parseInt(lvMatch[1], 10);
+        return row.level === lvNum ? (row.name || BLANK_LABEL) : BLANK_LABEL;
+      }
+      if (col === 'code')     return row.code;
+      if (col === 'name')     return row.name;
+      if (col === 'reported') return row.reportedFmt;
+      if (col === 'audited')  return row.auditedFmt;
+      if (col === 'variance') return row.varianceFmt;
+      if (col === 'type')     return row.type;
+      if (col === 'category') return row.category;
+      if (col === 'remark')   return row.remark;
+      if (col === 'hq')       return row.hq;
+      return '';
+    }
+
+    function collectDistinctValues(colKey) {
+      if (!_rowCache) _buildRowCache();
+      if (_distinctCache[colKey]) return _distinctCache[colKey];
+
+      const seen = new Set();
+      const result = [];
+      for (const row of _rowCache) {
+        const v = _getRowVal(row, colKey);
+        if (!seen.has(v)) { seen.add(v); result.push(v); }
+      }
+      // BLANK_LABEL 항상 맨 아래 (Excel 동일)
+      const withoutBlank = result.filter(v => v !== BLANK_LABEL)
+                                 .sort((a, b) => String(a).localeCompare(String(b), undefined, {numeric:true}));
+      const hasBlank = result.includes(BLANK_LABEL);
+      _distinctCache[colKey] = hasBlank ? [...withoutBlank, BLANK_LABEL] : withoutBlank;
+      return _distinctCache[colKey];
+    }
+
+    function renderFilterList(values) {
+      const list = document.getElementById('flt-list');
+      const active = _colFilters[_fltCurrentCol] || null;  // null = all active
+      const searchVal = (document.getElementById('flt-search').value || '').toLowerCase();
+
+      list.innerHTML = '';
+      let allChecked = true;
+
+      values.forEach(val => {
+        if (searchVal && !String(val).toLowerCase().includes(searchVal)) return;
+        const isChecked = active === null || active.has(val);
+        if (!isChecked) allChecked = false;
+
+        const label = document.createElement('label');
+        label.style.cssText = 'display:flex;align-items:center;gap:5px;cursor:pointer;padding:2px 0;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.value = val;
+        cb.checked = isChecked;
+        cb.style.flexShrink = '0';
+        cb.addEventListener('change', updateSelectAll);
+        const span = document.createElement('span');
+        span.textContent = val;
+        span.style.overflow = 'hidden';
+        span.style.textOverflow = 'ellipsis';
+        label.appendChild(cb);
+        label.appendChild(span);
+        list.appendChild(label);
+      });
+
+      document.getElementById('flt-all').checked = allChecked;
+    }
+
+    function updateSelectAll() {
+      const checks = document.querySelectorAll('#flt-list input[type=checkbox]');
+      const all = Array.from(checks).every(c => c.checked);
+      document.getElementById('flt-all').checked = all;
+    }
+
+    window.filterSearchChanged = function() {
+      renderFilterList(_fltAllValues);
+    };
+
+    window.filterToggleAll = function(checked) {
+      document.querySelectorAll('#flt-list input[type=checkbox]').forEach(cb => {
+        cb.checked = checked;
+      });
+    };
+
+    window.filterApply = function() {
+      const checks = document.querySelectorAll('#flt-list input[type=checkbox]');
+      const selected = new Set();
+      checks.forEach(cb => { if (cb.checked) selected.add(cb.value); });
+
+      // 모두 선택 = null (필터 없음)
+      const searchVal = document.getElementById('flt-search').value || '';
+      const allVals = _fltAllValues.filter(v => {
+        return !searchVal || String(v).toLowerCase().includes(searchVal.toLowerCase());
+      });
+      if (selected.size === allVals.length && !searchVal) {
+        _colFilters[_fltCurrentCol] = null;
+      } else {
+        _colFilters[_fltCurrentCol] = selected;
+      }
+
+      applyAllFilters();
+      filterClose();
+      updateFilterIndicators();
+    };
+
+    window.filterCancel = function() {
+      _colFilters[_fltCurrentCol] = _fltPrevState;
+      filterClose();
+    };
+
+    window.filterClose = function() {
+      document.getElementById('fs-filter-popup').style.display = 'none';
+      document.removeEventListener('click', _outsideClickHandler);
+    };
+
+    function applyAllFilters() {
+      if (!_rowCache) _buildRowCache();
+      const activeEntries = Object.entries(_colFilters).filter(([, v]) => !!v);
+
+      // 가시성 먼저 계산(JS), DOM 쓰기는 requestAnimationFrame으로 일괄 처리
+      const showFlags = new Uint8Array(_rowCache.length);
+      for (let i = 0; i < _rowCache.length; i++) {
+        const row = _rowCache[i];
+        let show = true;
+        for (const [col, activeSet] of activeEntries) {
+          if (!activeSet.has(_getRowVal(row, col))) { show = false; break; }
+        }
+        showFlags[i] = show ? 1 : 0;
+      }
+
+      requestAnimationFrame(() => {
+        for (let i = 0; i < _rowCache.length; i++) {
+          _rowCache[i].tr.style.display = showFlags[i] ? '' : 'none';
+        }
+      });
+    }
+
+    function updateFilterIndicators() {
+      // 레벨 버튼 활성 표시 (lv1~lv5 키 사용)
+      document.querySelectorAll('[data-flt-col]').forEach(th => {
+        const col = th.dataset.fltCol;
+        if (col === 'level') {
+          const lv = parseInt((th.id || '').replace('lv-hdr-', '') || '0', 10);
+          const lvKey = 'lv' + lv;
+          const isActive = _colFilters[lvKey] && _colFilters[lvKey] !== null;
+          th.style.background = isActive ? 'white' : '#2E6099';
+          th.style.color      = isActive ? '#1F4E79' : 'white';
+          th.style.boxShadow  = isActive ? 'inset 0 0 0 2px #1F4E79' : 'none';
+          const arrow = th.querySelector('.flt-arrow');
+          if (arrow) { arrow.textContent = '▼'; arrow.style.opacity = isActive ? '1' : '0.8'; }
+        } else {
+          const hasFilter = _colFilters[col] && _colFilters[col] !== null;
+          th.style.background = hasFilter ? '#16537e' : '#2E6099';
+          th.style.color = 'white';
+          const arrow = th.querySelector('.flt-arrow');
+          if (arrow) arrow.textContent = hasFilter ? '▼🔵' : '▼';
+        }
+      });
+      // 1행 헤더 필터 활성 표시
+      document.querySelectorAll('[data-flt-col-hdr]').forEach(th => {
+        const col = th.dataset.fltColHdr;
+        const hasFilter = _colFilters[col] && _colFilters[col] !== null;
+        th.style.background = hasFilter ? '#1a6aa8' : '#1F4E79';
+      });
+    }
+
+    /* ── Level 5 열 너비 자동조정 (가장 긴 계정명 × 1.1) ── */
+    function adjustLevel6Width() {
+      const table = document.querySelector('.fs-table');
+      if (!table) return;
+
+      // 숨겨진 측정용 span
+      const probe = document.createElement('span');
+      probe.style.cssText = [
+        'position:absolute', 'visibility:hidden', 'white-space:nowrap',
+        'font-size:12px', 'font-family:inherit', 'padding:0 16px'
+      ].join(';');
+      document.body.appendChild(probe);
+
+      let maxPx = 160; // 최소 너비
+      document.querySelectorAll('td[data-lv5]').forEach(td => {
+        const text = td.textContent.trim();
+        if (!text) return;
+        probe.textContent = text;
+        if (probe.offsetWidth > maxPx) maxPx = probe.offsetWidth;
+      });
+
+      document.body.removeChild(probe);
+
+      const target = Math.min(Math.ceil(maxPx * 1.1), 500); // 최대 500px
+      const cols = table.querySelectorAll('col');
+      if (cols[5]) cols[5].style.width = target + 'px';  // col index 5 = Level5/Name col
+    }
+
+    /* ── Variance 열 너비 자동조정 (가장 긴 숫자 기준) ── */
+    function adjustVarianceWidth() {
+      const table = document.querySelector('.fs-table');
+      if (!table) return;
+      const varCol = table.querySelector('col[data-var-col]');
+      if (!varCol) return;
+
+      const probe = document.createElement('span');
+      probe.style.cssText = [
+        'position:absolute', 'visibility:hidden', 'white-space:nowrap',
+        'font-size:12px', 'font-family:monospace', 'padding:0 20px'
+      ].join(';');
+      document.body.appendChild(probe);
+
+      let maxPx = 90; // 최소 너비
+      document.querySelectorAll('td[data-var-cell]').forEach(td => {
+        const text = td.textContent.trim();
+        if (!text || text === '-') return;
+        probe.textContent = text;
+        if (probe.offsetWidth > maxPx) maxPx = probe.offsetWidth;
+      });
+
+      document.body.removeChild(probe);
+      varCol.style.width = Math.min(Math.ceil(maxPx * 1.05), 200) + 'px';
+    }
+
+    /* ── 헤더 틀고정(sticky) ──────────────────────────────────────
+       <thead>에 position:sticky를 걸어도 대부분 브라우저에서 무시된다(thead/tr는
+       sticky 컨테이너로 취급 안 됨) — 실제로 스크롤해도 헤더가 같이 밀려 올라가던
+       원인이 이것. th 각각에 직접 sticky를 걸어야 하고, 2행짜리 헤더라 2번째 행은
+       1행의 실제 렌더링 높이만큼 top을 띄워줘야 겹치지 않는다. */
+    function applyStickyHeader() {
+      const row1 = document.getElementById('fs-hdr-row1');
+      const row2 = document.getElementById('fs-hdr-row2');
+      if (!row1) return;
+
+      Array.from(row1.children).forEach((th) => {
+        th.style.position = 'sticky';
+        th.style.top = '0px';
+        th.style.zIndex = '20';
+      });
+
+      if (row2) {
+        const row1Height = row1.getBoundingClientRect().height;
+        Array.from(row2.children).forEach((th) => {
+          th.style.position = 'sticky';
+          th.style.top = row1Height + 'px';
+          th.style.zIndex = '20';
+        });
+      }
+    }
+    window.addEventListener('resize', applyStickyHeader);
+
+    // 페이지 로드 완료 후 실행
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', function() {
+        adjustLevel6Width(); adjustVarianceWidth(); initColResize(); applyStickyHeader();
+      });
+    } else {
+      adjustLevel6Width();
+      adjustVarianceWidth();
+      initColResize();
+      applyStickyHeader();
+    }
+
+    /* ── HQ Reviewed 토글 (단일) — 클릭마다 저장+새로고침하지 않고 화면에만 누적,
+       "HQ 승인 저장" 버튼을 눌러야 실제로 저장된다. 여러 건 승인할 때 클릭할 때마다
+       화면이 끊기던 문제를 없애기 위함. ── */
+    const pendingHq = new Map();  // account_code -> reviewed(boolean)
+
+    function toggleHqReview(code, checked) {
+      pendingHq.set(code, checked);
+      markDirty();
+      const btn = document.getElementById('hq-save-btn');
+      if (btn) {
+        const base = LANG === 'en' ? 'Save HQ Reviewed' : 'HQ 승인 저장';
+        btn.textContent = pendingHq.size > 0 ? `${base} (${pendingHq.size})` : base;
+      }
+    }
+    window.toggleHqReview = toggleHqReview;
+
+    async function saveHqReviewBatch() {
+      if (pendingHq.size === 0) {
+        showStatus(LANG === 'en' ? 'No changes to save' : '저장할 변경사항이 없습니다', true);
+        return;
+      }
+      const entries = Array.from(pendingHq.entries()).map(([account_code, reviewed]) => ({ account_code, reviewed }));
+      try {
+        const resp = await fetch(`/work/${PERIOD_ID}/${COMPANY_ID}/hq-review-bulk`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sheet: SHEET, entries, csrf_token: getCsrfToken() }),
+        });
+        if (resp.ok) {
+          pendingHq.clear();
+          fsDirty = false;
+          showStatus(LANG === 'en' ? `✓ ${entries.length} saved` : `✓ ${entries.length}건 저장됨`);
+          setTimeout(() => location.reload(), 400);
+        } else {
+          showStatus(LANG === 'en' ? 'Save failed' : '저장 실패', true);
+        }
+      } catch (e) {
+        showStatus(LANG === 'en' ? 'Network error' : '네트워크 오류', true);
+      }
+    }
+    window.saveHqReviewBatch = saveHqReviewBatch;
+
+    /* ── HQ Reviewed 일괄 처리 ── */
+    async function hqConfirmAll(reviewed) {
+      pendingHq.clear();  // 전체 일괄 처리로 덮어쓰므로 개별로 누적해둔 대기 상태는 무효화
+      const form = new FormData();
+      form.append('sheet', SHEET);
+      form.append('reviewed', reviewed ? 'true' : 'false');
+      form.append('csrf_token', getCsrfToken());
+      try {
+        const resp = await fetch(`/work/${PERIOD_ID}/${COMPANY_ID}/hq-review-all`, {method:'POST', body:form});
+        if (resp.ok) {
+          const data = await resp.json();
+          const countLabel = LANG === 'en' ? `${data.count} row(s)` : `${data.count}건`;
+          showStatus(`✓ ${countLabel} ${reviewed ? 'Reviewed' : 'Cleared'}`);
+          setTimeout(() => location.reload(), 400);
+        }
+      } catch(e) { showStatus(LANG === 'en' ? 'Error' : '오류', true); }
+    }
+    window.hqConfirmAll = hqConfirmAll;
+
+    /* ── 열 너비 드래그 리사이즈 ── */
+    function initColResize() {
+      const table = document.querySelector('.fs-table');
+      if (!table) return;
+      const cols = Array.from(table.querySelectorAll('col'));
+
+      function addHandle(th, colIdx) {
+        if (colIdx < 0 || colIdx >= cols.length) return;
+        const h = document.createElement('div');
+        h.style.cssText = 'position:absolute;top:0;right:0;bottom:0;width:5px;cursor:col-resize;z-index:30;';
+        h.addEventListener('mouseenter', () => h.style.background = 'rgba(255,255,255,0.35)');
+        h.addEventListener('mouseleave', () => h.style.background = 'transparent');
+        h.addEventListener('mousedown', function(e) {
+          e.preventDefault();
+          const startX = e.clientX;
+          const startW = cols[colIdx].offsetWidth || parseInt(cols[colIdx].style.width) || 80;
+          document.body.style.cursor = 'col-resize';
+          document.body.style.userSelect = 'none';
+          function onMove(ev) {
+            const w = Math.max(22, startW + ev.clientX - startX);
+            cols[colIdx].style.width = w + 'px';
+          }
+          function onUp() {
+            document.body.style.cursor = '';
+            document.body.style.userSelect = '';
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+          }
+          document.addEventListener('mousemove', onMove);
+          document.addEventListener('mouseup', onUp);
+        });
+        th.style.position = 'relative';
+        th.appendChild(h);
+      }
+
+      // 1행 헤더: CODE(col0), Reported(col7), Audited(col8), Variance(col9), Type(col10), Remarks(col11), HQ(col12)
+      let off = 0;
+      table.querySelectorAll('thead tr:first-child th').forEach(th => {
+        const span = parseInt(th.getAttribute('colspan') || '1');
+        if (span === 1) addHandle(th, off);
+        off += span;
+      });
+      // 2행 헤더: Level 1~6 (col1~col6)
+      table.querySelectorAll('thead tr:nth-child(2) th').forEach((th, i) => {
+        addHandle(th, 1 + i);
+      });
+    }
+
+    // 페이지 로드 시 행 캐시 및 모든 열의 구분값을 미리 계산
+    _buildRowCache();
+    ['lv1','lv2','lv3','lv4','lv5','code','reported','audited','variance','type','category','remark','hq'].forEach(k => collectDistinctValues(k));
+
+    // ── 횡스크롤바 항상 표시: 테이블 래퍼를 뷰포트 하단에 맞게 리사이즈 ──
+    (function initFsTableFit() {
+      const wrap = document.getElementById('fs-table-wrap');
+      if (!wrap) return;
+
+      function fit() {
+        // 현재 뷰포트 기준 테이블 상단 위치 (음수면 0으로 클램프)
+        const top = Math.max(0, wrap.getBoundingClientRect().top);
+        // 남은 뷰포트 높이 (하단 여백 4px 포함)
+        const h = window.innerHeight - top - 4;
+        wrap.style.maxHeight = Math.max(200, Math.floor(h)) + 'px';
+      }
+
+      fit();
+      window.addEventListener('resize', fit);
+      // 페이지 자체가 스크롤될 경우 재계산 (드문 경우지만 대응)
+      window.addEventListener('scroll', fit, { passive: true });
+    })();
+
+  })();
+  </script>
+  {% endif %}
+
+</div>
+{% endblock %}

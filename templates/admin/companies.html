@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}법인 관리{% endblock %}
+
+{% block content %}
+<h2 class="text-lg font-bold text-blue-900 mb-4">법인 관리</h2>
+
+{% if request.query_params.get('success') %}
+  <div class="bg-green-50 border border-green-300 text-green-700 rounded px-4 py-2 mb-4 text-sm">{{ request.query_params.get('success') }}</div>
+{% endif %}
+{% if request.query_params.get('error') %}
+  <div class="bg-red-50 border border-red-300 text-red-700 rounded px-4 py-2 mb-4 text-sm">{{ request.query_params.get('error') }}</div>
+{% endif %}
+
+<!-- 엑셀 일괄 입력/수정 -->
+<div class="bg-white border rounded-xl shadow-sm p-5 mb-5">
+  <h3 class="text-sm font-semibold text-gray-700 mb-3">법인명·통화 일괄 입력/수정 (Excel)</h3>
+  <div class="flex flex-wrap gap-3 items-end">
+    <a href="/admin/companies/template"
+       class="bg-green-700 hover:bg-green-600 text-white text-xs px-4 py-2 rounded font-semibold flex items-center gap-1">
+      ↓ 양식 다운로드
+    </a>
+    <form action="/admin/companies/upload" method="post" enctype="multipart/form-data"
+          class="flex gap-2 items-center">
+      <input type="file" name="file" required accept=".xlsx,.xlsm"
+             class="border rounded px-2 py-1 text-xs w-56" />
+      <button type="submit"
+              class="bg-blue-900 hover:bg-blue-800 text-white text-xs px-4 py-2 rounded font-semibold">
+        업로드 & 반영
+      </button>
+    </form>
+  </div>
+  <p class="text-xs text-gray-400 mt-2">
+    컬럼: code | name | currency — 이미 있는 법인코드면 법인명·통화를 수정하고, 없으면 새로 생성합니다.
+  </p>
+</div>
+
+<!-- 법인 등록 -->
+<div class="bg-white border rounded-xl shadow-sm p-5 mb-5">
+  <h3 class="text-sm font-semibold text-gray-700 mb-3">법인 등록 (개별)</h3>
+  <form action="/admin/companies/create" method="post"
+        class="flex flex-wrap gap-3 items-end">
+    <div>
+      <label class="block text-xs text-gray-500 mb-1">법인코드 *</label>
+      <input type="text" name="code" required maxlength="10" placeholder="KZ00"
+             class="border rounded px-2 py-1.5 text-sm w-24 focus:outline-none focus:ring-2 focus:ring-blue-400" />
+    </div>
+    <div class="flex-1">
+      <label class="block text-xs text-gray-500 mb-1">법인명 *</label>
+      <input type="text" name="name" required placeholder="Atomy Kazakhstan LLC"
+             class="border rounded px-2 py-1.5 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-400" />
+    </div>
+    <div>
+      <label class="block text-xs text-gray-500 mb-1">통화</label>
+      <input type="text" name="currency" value="USD" maxlength="5"
+             class="border rounded px-2 py-1.5 text-sm w-20 focus:outline-none focus:ring-2 focus:ring-blue-400" />
+    </div>
+    <button type="submit"
+            class="bg-blue-900 text-white hover:bg-blue-800 px-4 py-1.5 rounded text-sm font-semibold">
+      등록
+    </button>
+  </form>
+</div>
+
+<!-- 연도 필터 탭 -->
+{% if available_years %}
+<div class="flex gap-1 mb-4 flex-wrap items-center">
+  <span class="text-xs text-gray-500 mr-1">연도별 필터:</span>
+  <a href="/admin/companies"
+     class="px-3 py-1 rounded-full text-xs font-semibold border transition-colors
+       {% if not selected_year %}bg-blue-900 text-white border-blue-900{% else %}bg-white text-blue-700 border-blue-300 hover:bg-blue-50{% endif %}">
+    전체
+  </a>
+  {% for y in available_years %}
+  <a href="/admin/companies?year={{ y }}"
+     class="px-3 py-1 rounded-full text-xs font-semibold border transition-colors
+       {% if y == selected_year %}bg-blue-900 text-white border-blue-900{% else %}bg-white text-blue-700 border-blue-300 hover:bg-blue-50{% endif %}">
+    {{ y }}
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+<!-- 법인 목록 -->
+<div class="bg-white rounded-xl border shadow-sm overflow-hidden">
+  {% if selected_year %}
+  <div class="px-4 py-2 bg-blue-50 border-b text-xs text-blue-700 font-medium">
+    {{ selected_year }}년도 HQ 데이터 업로드 법인 ({{ companies | length }}개)
+  </div>
+  {% endif %}
+  <table class="w-full text-xs border-collapse">
+    <thead>
+      <tr class="bg-blue-900 text-white">
+        <th class="px-3 py-2 text-left">코드</th>
+        <th class="px-3 py-2 text-left">법인명</th>
+        <th class="px-3 py-2 text-center">통화</th>
+        <th class="px-3 py-2 text-center">데이터 연도</th>
+        <th class="px-3 py-2 text-center">상태</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for company in companies %}
+        {% set yrs = company_years.get(company.id, []) %}
+        <tr class="border-t hover:bg-gray-50">
+          <td class="px-3 py-2 font-bold font-mono text-blue-900">{{ company.code }}</td>
+          <td class="px-3 py-2">{{ company.name }}</td>
+          <td class="px-3 py-2 text-center">{{ company.currency }}</td>
+          <td class="px-3 py-2 text-center">
+            {% if yrs %}
+              <div class="flex flex-wrap gap-1 justify-center">
+                {% for y in yrs %}
+                <span class="px-1.5 py-0.5 rounded text-xs
+                  {% if y == selected_year %}bg-blue-700 text-white font-semibold{% else %}bg-blue-100 text-blue-700{% endif %}">
+                  {{ y }}
+                </span>
+                {% endfor %}
+              </div>
+            {% else %}
+              <span class="text-gray-300">—</span>
+            {% endif %}
+          </td>
+          <td class="px-3 py-2 text-center">
+            <form action="/admin/companies/{{ company.id }}/toggle" method="post" class="inline">
+              <button class="{% if company.is_active %}text-green-600{% else %}text-gray-400{% endif %} hover:underline text-xs">
+                {{ '활성' if company.is_active else '비활성' }}
+              </button>
+            </form>
+          </td>
+        </tr>
+      {% else %}
+        <tr>
+          <td colspan="5" class="px-4 py-8 text-center text-gray-400">
+            {% if selected_year %}{{ selected_year }}년도에 HQ 데이터가 업로드된 법인이 없습니다.
+            {% else %}등록된 법인이 없습니다.{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}TB 입력 — {{ company.code }}{% endblock %}
+
+{% block content %}
+<!-- 헤더 -->
+<div class="flex items-center justify-between mb-4">
+  <div>
+    <h2 class="text-lg font-bold text-blue-900">Trial Balance 입력</h2>
+    <p class="text-xs text-gray-500">{{ company.code }} · {{ company.name }} · {{ period.label }}</p>
+  </div>
+  <div class="flex gap-2 text-xs">
+    <a href="/fs/FS01/{{ period.id }}/{{ company.id }}"
+       class="bg-blue-50 text-blue-700 hover:bg-blue-100 px-3 py-1.5 rounded font-medium">FS01 보기</a>
+    <a href="/fs/FS02/{{ period.id }}/{{ company.id }}"
+       class="bg-blue-50 text-blue-700 hover:bg-blue-100 px-3 py-1.5 rounded font-medium">FS02 보기</a>
+    <a href="/export/{{ period.id }}/{{ company.id }}"
+       class="bg-green-600 text-white hover:bg-green-700 px-3 py-1.5 rounded font-medium">↓ Excel 다운로드</a>
+  </div>
+</div>
+
+{% if readonly %}
+  <div class="bg-gray-100 border border-gray-300 rounded-lg px-4 py-2 text-gray-600 text-sm mb-4">
+    ※ 마감된 기간입니다. 수정할 수 없습니다.
+  </div>
+{% endif %}
+
+<!-- 신규 행 입력 -->
+{% if not readonly %}
+<div class="bg-white border rounded-xl shadow-sm p-4 mb-5">
+  <h3 class="text-sm font-semibold text-gray-700 mb-3">계정 추가</h3>
+  <form action="/tb/{{ period.id }}/{{ company.id }}/add" method="post"
+        class="flex flex-wrap gap-2 items-end">
+    <div>
+      <label class="block text-xs text-gray-500 mb-1">계정코드 *</label>
+      <input type="text" name="account_code" required maxlength="20"
+             placeholder="예: 11101010"
+             class="border rounded px-2 py-1.5 text-sm w-36 focus:outline-none focus:ring-2 focus:ring-blue-400" />
+    </div>
+    <div>
+      <label class="block text-xs text-gray-500 mb-1">차변 (Debit)</label>
+      <input type="number" name="debit" value="0" step="0.01"
+             class="border rounded px-2 py-1.5 text-sm w-36 text-right focus:outline-none focus:ring-2 focus:ring-blue-400" />
+    </div>
+    <div>
+      <label class="block text-xs text-gray-500 mb-1">대변 (Credit)</label>
+      <input type="number" name="credit" value="0" step="0.01"
+             class="border rounded px-2 py-1.5 text-sm w-36 text-right focus:outline-none focus:ring-2 focus:ring-blue-400" />
+    </div>
+    <div class="flex-1">
+      <label class="block text-xs text-gray-500 mb-1">비고</label>
+      <input type="text" name="comment" placeholder="메모 (선택)"
+             class="border rounded px-2 py-1.5 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-400" />
+    </div>
+    <button type="submit"
+            class="bg-blue-900 text-white hover:bg-blue-800 px-4 py-1.5 rounded text-sm font-semibold">
+      추가
+    </button>
+  </form>
+</div>
+{% endif %}
+
+<!-- 입력 현황 테이블 -->
+<div class="bg-white rounded-xl border shadow-sm overflow-hidden">
+  <table class="w-full text-xs border-collapse">
+    <thead>
+      <tr class="bg-blue-900 text-white">
+        <th class="px-3 py-2 text-left">계정코드</th>
+        <th class="px-3 py-2 num">차변</th>
+        <th class="px-3 py-2 num">대변</th>
+        <th class="px-3 py-2 num">순액 (차-대)</th>
+        <th class="px-3 py-2 text-left">비고</th>
+        {% if not readonly %}<th class="px-3 py-2">관리</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% if not entries %}
+        <tr>
+          <td colspan="{% if not readonly %}6{% else %}5{% endif %}"
+              class="px-3 py-6 text-center text-gray-400">
+            입력된 TB 항목이 없습니다.
+          </td>
+        </tr>
+      {% endif %}
+      {% set total_debit = namespace(v=0) %}
+      {% set total_credit = namespace(v=0) %}
+      {% for entry in entries %}
+        {% set total_debit.v = total_debit.v + (entry.debit or 0) %}
+        {% set total_credit.v = total_credit.v + (entry.credit or 0) %}
+        <tr class="border-t hover:bg-gray-50" id="row-{{ entry.id }}">
+          <td class="px-3 py-1.5 font-mono font-semibold text-blue-900">{{ entry.account_code }}</td>
+          <td class="px-3 py-1.5 num">{{ "{:,.2f}".format(entry.debit or 0) }}</td>
+          <td class="px-3 py-1.5 num">{{ "{:,.2f}".format(entry.credit or 0) }}</td>
+          <td class="px-3 py-1.5 num font-semibold
+            {% if (entry.debit or 0) - (entry.credit or 0) < 0 %}text-red-600{% endif %}">
+            {{ "{:,.2f}".format((entry.debit or 0) - (entry.credit or 0)) }}
+          </td>
+          <td class="px-3 py-1.5 text-gray-500">{{ entry.comment or '' }}</td>
+          {% if not readonly %}
+          <td class="px-3 py-1.5">
+            <form action="/tb/{{ period.id }}/{{ company.id }}/delete/{{ entry.id }}"
+                  method="post" class="inline"
+                  onsubmit="return confirm('삭제하시겠습니까?')">
+              <button class="text-red-500 hover:text-red-700 text-xs">삭제</button>
+            </form>
+          </td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+      <!-- 합계 행 -->
+      <tr class="bg-blue-50 border-t-2 border-blue-200 font-bold">
+        <td class="px-3 py-2">합계</td>
+        <td class="px-3 py-2 num">{{ "{:,.2f}".format(total_debit.v) }}</td>
+        <td class="px-3 py-2 num">{{ "{:,.2f}".format(total_credit.v) }}</td>
+        <td class="px-3 py-2 num
+          {% if total_debit.v - total_credit.v != 0 %}text-red-600{% endif %}">
+          {{ "{:,.2f}".format(total_debit.v - total_credit.v) }}
+        </td>
+        <td colspan="{% if not readonly %}2{% else %}1{% endif %}"></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+{% endblock %}

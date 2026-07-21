@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}사용자 관리{% endblock %}
+
+{% block content %}
+{% set lang = request.cookies.get('lang', 'ko') %}
+<h2 class="text-lg font-bold text-blue-900 mb-4">사용자 관리</h2>
+
+{% if error %}
+  <div class="bg-red-50 border border-red-300 text-red-700 rounded px-4 py-2 mb-4 text-sm">{{ error }}</div>
+{% endif %}
+{% if request.query_params.get('success') %}
+  <div class="bg-green-50 border border-green-300 text-green-700 rounded px-4 py-2 mb-4 text-sm">{{ request.query_params.get('success') }}</div>
+{% endif %}
+{% if request.query_params.get('error') %}
+  <div class="bg-red-50 border border-red-300 text-red-700 rounded px-4 py-2 mb-4 text-sm">{{ request.query_params.get('error') }}</div>
+{% endif %}
+
+<!-- 엑셀 일괄 등록 -->
+<div class="bg-white border rounded-xl shadow-sm p-5 mb-6">
+  <h3 class="text-sm font-semibold text-gray-700 mb-3">
+    {% if lang == 'en' %}Bulk User Registration (Excel){% else %}사용자 일괄 등록 (Excel){% endif %}
+  </h3>
+  <div class="flex flex-wrap gap-3 items-end">
+    <a href="/admin/users/template"
+       class="bg-green-700 hover:bg-green-600 text-white text-xs px-4 py-2 rounded font-semibold flex items-center gap-1">
+      ↓ {% if lang == 'en' %}Download Template{% else %}양식 다운로드{% endif %}
+    </a>
+    <form action="/admin/users/upload" method="post" enctype="multipart/form-data"
+          class="flex gap-2 items-center">
+      <input type="file" name="file" required accept=".xlsx,.xlsm"
+             class="border rounded px-2 py-1 text-xs w-56" />
+      <button type="submit"
+              class="bg-blue-900 hover:bg-blue-800 text-white text-xs px-4 py-2 rounded font-semibold">
+        {% if lang == 'en' %}Upload & Register{% else %}업로드 & 등록{% endif %}
+      </button>
+    </form>
+  </div>
+  <p class="text-xs text-gray-400 mt-2">
+    {% if lang == 'en' %}Columns: email | name | password | role (admin/user) | company_codes (comma-separated){% else %}컬럼: email | 이름 | 초기비밀번호 | 권한(admin/user) | 담당법인코드(쉼표구분){% endif %}
+  </p>
+</div>
+
+<!-- 신규 사용자 생성 -->
+<div class="bg-white border rounded-xl shadow-sm p-5 mb-6">
+  <h3 class="text-sm font-semibold text-gray-700 mb-3">신규 사용자 생성</h3>
+  <form action="/admin/users/create" method="post" class="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+    <div>
+      <label class="block text-xs text-gray-500 mb-1">이름 *</label>
+      <input type="text" name="name" required
+             class="border rounded px-2 py-1.5 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-400" />
+    </div>
+    <div>
+      <label class="block text-xs text-gray-500 mb-1">이메일 *</label>
+      <input type="email" name="email" required
+             class="border rounded px-2 py-1.5 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-400" />
+    </div>
+    <div>
+      <label class="block text-xs text-gray-500 mb-1">비밀번호 *</label>
+      <input type="password" name="password" required
+             class="border rounded px-2 py-1.5 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-400" />
+    </div>
+    <div>
+      <label class="block text-xs text-gray-500 mb-1">권한</label>
+      <select name="role" class="border rounded px-2 py-1.5 text-sm w-full focus:outline-none">
+        <option value="user">담당자</option>
+        <option value="admin">관리자</option>
+      </select>
+    </div>
+    <div class="flex items-end">
+      <button type="submit"
+              class="w-full bg-blue-900 text-white hover:bg-blue-800 py-1.5 rounded text-sm font-semibold">
+        생성
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- 사용자 목록 -->
+<div class="bg-white rounded-xl border shadow-sm overflow-hidden">
+  <table class="w-full text-xs border-collapse">
+    <thead>
+      <tr class="bg-blue-900 text-white">
+        <th class="px-3 py-2 text-left">이름</th>
+        <th class="px-3 py-2 text-left">이메일</th>
+        <th class="px-3 py-2 text-center">권한</th>
+        <th class="px-3 py-2 text-center">상태</th>
+        <th class="px-3 py-2 text-left">담당 법인</th>
+        <th class="px-3 py-2 text-center">관리</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for user in users %}
+      <tr class="border-t hover:bg-gray-50">
+        <td class="px-3 py-2 font-semibold">{{ user.name }}</td>
+        <td class="px-3 py-2 text-gray-500">{{ user.email }}</td>
+        <td class="px-3 py-2 text-center">
+          {% if user.role == 'admin' %}
+            <span class="bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded text-xs">관리자</span>
+          {% else %}
+            <span class="bg-blue-50 text-blue-700 px-2 py-0.5 rounded text-xs">담당자</span>
+          {% endif %}
+        </td>
+        <td class="px-3 py-2 text-center">
+          <form action="/admin/users/{{ user.id }}/toggle" method="post" class="inline">
+            <button class="{% if user.is_active %}text-green-600{% else %}text-gray-400{% endif %} hover:underline text-xs">
+              {{ '활성' if user.is_active else '비활성' }}
+            </button>
+          </form>
+        </td>
+        <!-- 담당 법인 -->
+        <td class="px-3 py-2">
+          <div class="flex flex-wrap gap-1">
+            {% for uc in user.companies %}
+              <span class="bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded text-xs flex items-center gap-1">
+                {{ uc.company.code }}
+                <form action="/admin/users/{{ user.id }}/unassign/{{ uc.company_id }}"
+                      method="post" class="inline">
+                  <button class="text-red-400 hover:text-red-600 font-bold leading-none">×</button>
+                </form>
+              </span>
+            {% endfor %}
+            {% if user.role != 'admin' %}
+              <form action="/admin/users/{{ user.id }}/assign" method="post" class="flex gap-1">
+                <select name="company_id" class="border rounded px-1 py-0.5 text-xs">
+                  {% for company in companies %}
+                    <option value="{{ company.id }}">{{ company.code }}</option>
+                  {% endfor %}
+                </select>
+                <button type="submit"
+                        class="bg-blue-100 text-blue-700 hover:bg-blue-200 px-1.5 py-0.5 rounded text-xs">추가</button>
+              </form>
+            {% endif %}
+          </div>
+        </td>
+        <!-- 비밀번호 초기화 + 삭제 -->
+        <td class="px-3 py-2 text-center">
+          <div class="flex gap-1 items-center justify-center">
+            <form action="/admin/users/{{ user.id }}/reset-password" method="post"
+                  class="flex gap-1 items-center"
+                  onsubmit="return confirm('비밀번호를 변경하시겠습니까?')">
+              <input type="password" name="new_password" placeholder="새 비밀번호"
+                     class="border rounded px-1.5 py-1 text-xs w-24 focus:outline-none" />
+              <button type="submit"
+                      class="bg-orange-100 text-orange-700 hover:bg-orange-200 px-2 py-1 rounded text-xs">변경</button>
+            </form>
+            <form action="/admin/users/{{ user.id }}/delete" method="post"
+                  onsubmit="return confirm('{{ user.email }} 계정을 삭제하시겠습니까? 되돌릴 수 없습니다.')">
+              <button type="submit"
+                      class="bg-red-100 text-red-700 hover:bg-red-200 px-2 py-1 rounded text-xs">삭제</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

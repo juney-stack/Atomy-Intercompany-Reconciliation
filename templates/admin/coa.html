@@ -1,0 +1,373 @@
+{% extends "base.html" %}
+{% block title %}CoA 구조 관리{% endblock %}
+
+{% block content %}
+{% set lang = request.cookies.get('lang', 'ko') %}
+<div class="flex items-center justify-between mb-4">
+  <h2 class="text-lg font-bold text-blue-900">
+    {% if lang == 'en' %}CoA Structure Management{% else %}CoA 구조 관리{% endif %}
+  </h2>
+
+  <!-- 연도·분기별 확정 — "기간 관리"에 등록된 연도-분기만 선택 가능 (하드코딩 범위 없음, 새 기간을 만들면 자동으로 추가됨) -->
+  {% if confirmable_periods %}
+  <form action="/admin/coa/confirm" method="post" class="flex items-center gap-2">
+    <label class="text-xs text-gray-600">{% if lang == 'en' %}Confirm for:{% else %}확정 연도-분기:{% endif %}</label>
+    <select name="yq" onchange="var v=this.value.split('-'); this.form.year.value=v[0]; this.form.quarter.value=v[1];" class="border rounded px-2 py-1 text-xs">
+      {% for y, q in confirmable_periods %}
+      <option value="{{ y }}-{{ q }}">{{ y }}-Q{{ q }}</option>
+      {% endfor %}
+    </select>
+    <input type="hidden" name="year" value="{{ confirmable_periods[0][0] }}">
+    <input type="hidden" name="quarter" value="{{ confirmable_periods[0][1] }}">
+    <button type="submit"
+            class="bg-blue-900 hover:bg-blue-800 text-white text-xs px-3 py-1.5 rounded font-semibold">
+      {% if lang == 'en' %}Confirm CoA{% else %}CoA 확정{% endif %}
+    </button>
+  </form>
+  {% else %}
+  <p class="text-xs text-gray-400">
+    {% if lang == 'en' %}Create a period first (Period Management) to enable CoA confirmation.{% else %}확정하려면 먼저 "기간 관리"에서 연도-분기를 등록하세요.{% endif %}
+  </p>
+  {% endif %}
+</div>
+
+{% if request.query_params.get('success') %}
+<div class="bg-green-50 border border-green-300 text-green-700 rounded px-4 py-2 mb-4 text-sm">✓ {{ request.query_params.get('success') }}</div>
+{% endif %}
+
+<!-- 확정 이력 -->
+{% if confirmations %}
+<div class="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4 text-xs">
+  <p class="font-semibold text-blue-900 mb-2">{% if lang == 'en' %}Confirmed Periods{% else %}확정 이력{% endif %}</p>
+  <div class="flex flex-wrap gap-3" id="confirmationHistory">
+    {% for yq, conf in confirmations.items() | sort %}
+    <span class="bg-white border border-blue-300 rounded px-2 py-1 text-blue-800 flex items-center gap-1" data-conf-id="{{ conf.id }}">
+      <b>{{ yq[0] }}-Q{{ yq[1] }}</b> — FS01: {{ conf.fs01_count }}건, FS02: {{ conf.fs02_count }}건
+      <span class="text-gray-400 ml-1">({{ conf.confirmed_at.strftime('%Y-%m-%d') if conf.confirmed_at else '—' }})</span>
+      <button onclick="delConfirmation({{ conf.id }}, this)"
+              class="text-red-400 hover:text-red-600 font-bold leading-none ml-1" title="확정 이력 삭제">✕</button>
+    </span>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<!-- 서브탭: FS01 / FS02 / 매핑 -->
+<div class="flex gap-0 border-b-2 border-blue-900 mb-0">
+  {% for fs_id, fs_label in [('fs01','FS01 (B/S)'), ('fs02','FS02 (P/L)'), ('mapping', ('Mapping' if lang == 'en' else '계정 매핑'))] %}
+  <a href="/admin/coa?sub={{ fs_id }}"
+     class="px-5 py-2 text-sm font-medium border border-b-0 rounded-t transition-colors
+       {% if sub == fs_id %}bg-blue-900 text-white border-blue-900
+       {% else %}bg-gray-100 text-gray-600 border-gray-300 hover:bg-gray-200{% endif %}">
+    {{ fs_label }}
+  </a>
+  {% endfor %}
+</div>
+
+<div class="bg-white border border-t-0 border-gray-300 rounded-b-xl p-4">
+  {% if sub == 'mapping' %}
+  <!-- 계정 매핑 관리 — 내부거래 대사(Compare) 1차 페어링 기준 -->
+  <p class="text-xs text-gray-500 mb-3">
+    {% if lang == 'en' %}
+    Defines which account code on my side pairs with which account code on the counterparty's side for reconciliation (Compare tab). Mappings are directional — register both A→B and B→A.
+    {% else %}
+    내부거래 대사(Comparison 탭)에서 내 계정과목이 상대법인 쪽 어떤 계정과목과 짝을 이루는지 정의합니다. 방향이 있으므로 A→B, B→A 둘 다 등록해야 합니다.
+    {% endif %}
+  </p>
+
+  {% if request.query_params.get('error') %}
+  <div class="bg-red-50 border border-red-300 text-red-700 rounded px-4 py-2 mb-4 text-sm">{{ request.query_params.get('error') }}</div>
+  {% endif %}
+
+  <!-- 매핑 추가 폼 -->
+  <div class="bg-gray-50 border rounded-lg p-3 mb-4 text-xs">
+    <p class="font-semibold text-gray-700 mb-2">{% if lang == 'en' %}Add Mapping{% else %}매핑 추가{% endif %}</p>
+    <form action="/admin/coa/mapping/save" method="post" class="flex flex-wrap gap-2 items-end">
+      <div>
+        <label class="block text-gray-500 mb-0.5">{% if lang == 'en' %}COA Type{% else %}계정유형{% endif %}</label>
+        <select name="coa_type" class="border rounded px-2 py-1 text-xs">
+          {% for code, ko, en in account_types %}
+          <option value="{{ code }}">{{ en if lang == 'en' else ko }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-gray-500 mb-0.5">{% if lang == 'en' %}My Account (reference){% else %}내 계정과목(reference){% endif %}</label>
+        <select name="reference_code" class="border rounded px-2 py-1 text-xs w-56" required>
+          <option value="">{% if lang == 'en' %}Select…{% else %}선택…{% endif %}</option>
+          {% for c in ic_coa_items %}
+          <option value="{{ c.account_code }}">{{ c.account_code }} — {{ c.name_ko or c.account_name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-gray-500 mb-0.5">{% if lang == 'en' %}Counterparty Account (compare){% else %}상대법인 대응 계정(compare){% endif %}</label>
+        <select name="compare_code" class="border rounded px-2 py-1 text-xs w-56" required>
+          <option value="">{% if lang == 'en' %}Select…{% else %}선택…{% endif %}</option>
+          {% for c in ic_coa_items %}
+          <option value="{{ c.account_code }}">{{ c.account_code }} — {{ c.name_ko or c.account_name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="bg-blue-900 hover:bg-blue-800 text-white px-4 py-1.5 rounded text-xs font-semibold">
+        + {% if lang == 'en' %}Add{% else %}추가{% endif %}
+      </button>
+    </form>
+  </div>
+
+  <div class="text-xs text-gray-500 mb-2">
+    {% if lang == 'en' %}Total: {{ mapping_rows | length }} mappings{% else %}총 {{ mapping_rows | length }}개 매핑{% endif %}
+  </div>
+  <div style="overflow-x:auto;">
+    <table class="text-xs w-full border-collapse">
+      <thead>
+        <tr style="background:#1F4E79;color:white;">
+          <th class="px-2 py-2 text-left border border-blue-800">{% if lang == 'en' %}COA Type{% else %}계정유형{% endif %}</th>
+          <th class="px-2 py-2 text-left border border-blue-800">{% if lang == 'en' %}Reference Code{% else %}내 계정코드{% endif %}</th>
+          <th class="px-2 py-2 text-left border border-blue-800">{% if lang == 'en' %}Reference Name{% else %}내 계정명{% endif %}</th>
+          <th class="px-2 py-2 text-left border border-blue-800">{% if lang == 'en' %}Compare Code{% else %}상대 계정코드{% endif %}</th>
+          <th class="px-2 py-2 text-left border border-blue-800">{% if lang == 'en' %}Compare Name{% else %}상대 계정명{% endif %}</th>
+          <th class="px-2 py-2 text-left border border-blue-800">{% if lang == 'en' %}Updated By{% else %}작업자{% endif %}</th>
+          <th class="px-2 py-2 text-left border border-blue-800">{% if lang == 'en' %}Updated At{% else %}작업일자{% endif %}</th>
+          <th class="px-2 py-2 text-center border border-blue-800" style="font-size:10px;">Del</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in mapping_rows %}
+        <tr class="border-b hover:bg-gray-50" data-id="{{ m.id }}">
+          <td class="px-2 py-1.5 border border-gray-200">{{ account_type_label_en.get(m.coa_type, m.coa_type) if lang == 'en' else account_type_label_ko.get(m.coa_type, m.coa_type) }}</td>
+          <td class="px-2 py-1.5 border border-gray-200 font-mono">{{ m.reference_code }}</td>
+          <td class="px-2 py-1.5 border border-gray-200">{{ m.reference_name }}</td>
+          <td class="px-2 py-1.5 border border-gray-200 font-mono">{{ m.compare_code }}</td>
+          <td class="px-2 py-1.5 border border-gray-200">{{ m.compare_name }}</td>
+          <td class="px-2 py-1.5 border border-gray-200">{{ m.updated_by_name }}</td>
+          <td class="px-2 py-1.5 border border-gray-200">{{ m.updated_at.strftime('%Y-%m-%d') if m.updated_at else '' }}</td>
+          <td class="px-2 py-1.5 border border-gray-200 text-center">
+            <button onclick="delMapping({{ m.id }}, this)" class="text-red-400 hover:text-red-600 font-bold px-1" title="삭제" style="font-size:11px;">✕</button>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="8" class="px-4 py-8 text-center text-gray-400">
+            {% if lang == 'en' %}No mappings yet.{% else %}등록된 매핑이 없습니다.{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <script>
+  async function delMapping(id, btn) {
+    if (!confirm('이 매핑을 삭제하시겠습니까?')) return;
+    const form = new FormData();
+    form.append('csrf_token', getCsrfToken());
+    const resp = await fetch('/admin/coa/mapping/' + id + '/delete', {method:'POST', body: form});
+    if (resp.ok) btn.closest('tr').remove();
+    else alert('삭제 실패');
+  }
+  </script>
+
+  {% else %}
+  {% set coa_items = coa_fs01 if sub == 'fs01' else coa_fs02 %}
+  {% set sheet_label = 'FS01' if sub == 'fs01' else 'FS02' %}
+
+  <!-- 계정 추가 폼 -->
+  <div class="bg-gray-50 border rounded-lg p-3 mb-4 text-xs">
+    <p class="font-semibold text-gray-700 mb-2">{% if lang == 'en' %}Add Account{% else %}계정 추가{% endif %}</p>
+    <form action="/admin/coa/add" method="post" class="flex flex-wrap gap-2 items-end">
+      <input type="hidden" name="sheet" value="{{ sheet_label }}">
+      <div>
+        <label class="block text-gray-500 mb-0.5">{% if lang == 'en' %}Code{% else %}계정코드{% endif %}</label>
+        <input name="account_code" class="border rounded px-2 py-1 w-28 text-xs" placeholder="e.g. 11101010">
+      </div>
+      <div>
+        <label class="block text-gray-500 mb-0.5">{% if lang == 'en' %}Name (KO) *{% else %}계정명(국문) *{% endif %}</label>
+        <input name="account_name" required class="border rounded px-2 py-1 w-36 text-xs" placeholder="현금">
+      </div>
+      <div>
+        <label class="block text-gray-500 mb-0.5">{% if lang == 'en' %}Name (EN){% else %}계정명(영문){% endif %}</label>
+        <input name="name_en" class="border rounded px-2 py-1 w-40 text-xs" placeholder="Cash">
+      </div>
+      <div>
+        <label class="block text-gray-500 mb-0.5">{% if lang == 'en' %}Transaction Type{% else %}거래유형{% endif %}</label>
+        <select name="account_type" class="border rounded px-2 py-1 text-xs">
+          <option value="">{% if lang == 'en' %}(none){% else %}(미분류){% endif %}</option>
+          {% for code, ko, en in account_types %}
+          <option value="{{ code }}">{{ en if lang == 'en' else ko }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-gray-500 mb-0.5">{% if lang == 'en' %}Level{% else %}레벨{% endif %}</label>
+        <select name="level_num" class="border rounded px-2 py-1 text-xs">
+          {% for lv in [1,2,3,4,5] %}
+          <option value="{{ lv }}" {% if lv == 5 %}selected{% endif %}>{{ lv }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-gray-500 mb-0.5">{% if lang == 'en' %}Subtotal?{% else %}소계행?{% endif %}</label>
+        <select name="is_total" class="border rounded px-2 py-1 text-xs">
+          <option value="false">No</option>
+          <option value="true">Yes</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-gray-500 mb-0.5">{% if lang == 'en' %}Insert after (code){% else %}이후 삽입 (코드){% endif %}</label>
+        <input name="after_code" class="border rounded px-2 py-1 w-28 text-xs" placeholder="계정코드">
+      </div>
+      <button type="submit"
+              class="bg-blue-900 hover:bg-blue-800 text-white px-4 py-1.5 rounded text-xs font-semibold">
+        + {% if lang == 'en' %}Add{% else %}추가{% endif %}
+      </button>
+    </form>
+  </div>
+
+  <!-- 검색 -->
+  <div class="mb-3">
+    <input id="coaSearch" type="text" oninput="filterCoaTable()"
+           placeholder="{% if lang == 'en' %}Search by code or account name...{% else %}계정코드 또는 계정명 검색...{% endif %}"
+           class="border rounded px-3 py-1.5 text-xs w-full max-w-sm">
+  </div>
+
+  <!-- CoA 리스트 -->
+  <div class="text-xs text-gray-500 mb-2" id="coaCountLabel">
+    {% if lang == 'en' %}Total: {{ coa_items | length }} accounts{% else %}총 {{ coa_items | length }}개 계정{% endif %}
+  </div>
+  <div style="overflow-x:auto;overflow-y:auto;max-height:calc(100vh - 320px);">
+    <table class="text-xs w-full border-collapse" style="table-layout:fixed;min-width:520px;">
+      <colgroup>
+        <col style="width:155px;"> <!-- Transaction Type -->
+        <col style="width:88px;">  <!-- Code -->
+        <col style="width:13px;">  <!-- L1 indent -->
+        <col style="width:13px;">  <!-- L2 indent -->
+        <col style="width:13px;">  <!-- L3 indent -->
+        <col style="width:13px;">  <!-- L4 indent -->
+        <col>                       <!-- Name (auto) -->
+        <col style="width:36px;">  <!-- Sub -->
+        <col style="width:42px;">  <!-- Ord -->
+        <col style="width:42px;">  <!-- Del -->
+      </colgroup>
+      <thead>
+        <tr style="background:#1F4E79;color:white;position:sticky;top:0;z-index:10;">
+          <th class="px-2 py-2 text-center border border-blue-800">{% if lang == 'en' %}Txn Type{% else %}거래유형{% endif %}</th>
+          <th class="px-2 py-2 text-left border border-blue-800">{% if lang == 'en' %}Code{% else %}계정코드{% endif %}</th>
+          <th class="px-2 py-2 text-left border border-blue-800" colspan="5">
+            {% if lang == 'en' %}Account Name{% else %}계정명{% endif %}
+          </th>
+          <th class="px-2 py-2 text-center border border-blue-800" style="font-size:10px;">Sub</th>
+          <th class="px-2 py-2 text-center border border-blue-800" style="font-size:10px;">Ord</th>
+          <th class="px-2 py-2 text-center border border-blue-800" style="font-size:10px;">Del</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in coa_items %}
+        {# 레벨 판정 및 표시 이름 결정 #}
+        {% if item.level1 %}
+          {% set item_lv = 1 %}{% set indent = 0 %}{% set name_span = 5 %}
+          {% set row_bg = '#D6E4F0' %}{% set fw = '700' %}{% set text_col = '#1F4E79' %}
+        {% elif item.level2 %}
+          {% set item_lv = 2 %}{% set indent = 1 %}{% set name_span = 4 %}
+          {% set row_bg = '#E8F2FB' %}{% set fw = '600' %}{% set text_col = '#1e3a5f' %}
+        {% elif item.level3 %}
+          {% set item_lv = 3 %}{% set indent = 2 %}{% set name_span = 3 %}
+          {% set row_bg = '#EEF6FF' %}{% set fw = '600' %}{% set text_col = '#374151' %}
+        {% elif item.level4 %}
+          {% set item_lv = 4 %}{% set indent = 3 %}{% set name_span = 2 %}
+          {% set row_bg = '#F5FBFF' %}{% set fw = '500' %}{% set text_col = '#374151' %}
+        {% else %}
+          {% set item_lv = 5 %}{% set indent = 4 %}{% set name_span = 1 %}
+          {% set row_bg = 'white' %}{% set fw = '400' %}{% set text_col = '#374151' %}
+        {% endif %}
+        {# 언어 전환: name_en 우선, 없으면 name_ko 또는 account_name #}
+        {% if lang == 'en' %}
+          {% set display_name = item.name_en or item.name_ko or item.account_name %}
+        {% else %}
+          {% set display_name = item.name_ko or item.account_name %}
+        {% endif %}
+        <tr style="background:{{ row_bg }};border-bottom:1px solid rgba(0,0,0,0.05);font-weight:{{ fw }};height:24px;"
+            data-search="{{ ((item.account_code or '') ~ ' ' ~ display_name ~ ' ' ~ (item.name_ko or '') ~ ' ' ~ (item.name_en or '') ~ ' ' ~ (item.account_name or '')) | lower }}">
+          <td class="border border-gray-200 overflow-hidden text-ellipsis text-center" style="font-size:10px;color:#6b7280;white-space:nowrap;">
+            {% if item.account_type %}
+              <span class="px-1 py-0.5 rounded" style="background:#eef2ff;color:#3730a3;">
+                {{ account_type_label_en.get(item.account_type, item.account_type) if lang == 'en' else account_type_label_ko.get(item.account_type, item.account_type) }}
+              </span>
+            {% endif %}
+          </td>
+          <td class="px-2 border border-gray-200 font-mono text-center" style="color:#555;font-size:10px;overflow:hidden;">
+            {{ item.account_code or '' }}
+          </td>
+          {# 들여쓰기용 빈 칸 #}
+          {% for _ in range(indent) %}
+          <td style="padding:0;border:none;border-bottom:1px solid rgba(0,0,0,0.04);"></td>
+          {% endfor %}
+          {# 계정명 (colspan으로 나머지 레벨 칸 채움) #}
+          <td class="border border-gray-200" colspan="{{ name_span }}"
+              style="padding:2px 6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:{{ text_col }};"
+              title="{{ display_name }}">
+            {{ display_name }}
+          </td>
+          <td class="border border-gray-200 text-center" style="font-size:10px;color:#6b7280;">
+            {{ '✓' if item.is_total else '' }}
+          </td>
+          <td class="border border-gray-200 text-center" style="font-size:10px;color:#9ca3af;">
+            {{ item.sort_order }}
+          </td>
+          <td class="border border-gray-200 text-center">
+            <button onclick="delCoa({{ item.id }}, this)"
+                    class="text-red-400 hover:text-red-600 font-bold px-1" title="삭제" style="font-size:11px;">✕</button>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="10" class="px-4 py-8 text-center text-gray-400">
+            {% if lang == 'en' %}No CoA items found. Upload a package or add manually.{% else %}CoA 항목이 없습니다. 연결패키지를 업로드하거나 수동으로 추가하세요.{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+<script>
+const COA_LANG = {{ lang | tojson }};
+
+function filterCoaTable() {
+  const term = document.getElementById('coaSearch').value.trim().toLowerCase();
+  const rows = document.querySelectorAll('tbody tr[data-search]');
+  let visible = 0;
+  rows.forEach(row => {
+    const match = !term || row.dataset.search.includes(term);
+    row.style.display = match ? '' : 'none';
+    if (match) visible++;
+  });
+  const label = document.getElementById('coaCountLabel');
+  if (label) {
+    label.textContent = COA_LANG === 'en'
+      ? `Total: ${visible} accounts` + (term ? ` (filtered from ${rows.length})` : '')
+      : `총 ${visible}개 계정` + (term ? ` (전체 ${rows.length}개 중 검색됨)` : '');
+  }
+}
+
+async function delConfirmation(id, btn) {
+  if (!confirm('이 확정 이력을 삭제하시겠습니까?')) return;
+  const form = new FormData();
+  form.append('csrf_token', getCsrfToken());
+  const resp = await fetch('/admin/coa/confirmations/' + id + '/delete', {method:'POST', body: form});
+  if (resp.ok) btn.closest('span[data-conf-id]').remove();
+  else alert('삭제 실패');
+}
+
+async function delCoa(id, btn) {
+  if (!confirm('이 계정을 삭제하시겠습니까?')) return;
+  const form = new FormData();
+  form.append('csrf_token', getCsrfToken());
+  const resp = await fetch('/admin/coa/delete/' + id, {method:'POST', body: form});
+  if (resp.ok) btn.closest('tr').remove();
+  else alert('삭제 실패');
+}
+</script>
+{% endblock %}

@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}{{ sheet }} — {{ company.code }}{% endblock %}
+
+{% block content %}
+<!-- 헤더 -->
+<div class="flex items-center justify-between mb-4">
+  <div>
+    <h2 class="text-lg font-bold text-blue-900">
+      {{ sheet }} — {% if sheet == 'FS01' %}재무상태표 (B/S){% else %}손익계산서 (P/L){% endif %}
+    </h2>
+    <p class="text-xs text-gray-500">{{ company.code }} · {{ company.name }} · {{ period.label }}</p>
+  </div>
+  <div class="flex gap-2 text-xs">
+    <a href="/tb/{{ period.id }}/{{ company.id }}"
+       class="bg-gray-50 text-gray-700 hover:bg-gray-100 px-3 py-1.5 rounded font-medium">TB 입력</a>
+    {% if sheet == 'FS01' %}
+      <a href="/fs/FS02/{{ period.id }}/{{ company.id }}"
+         class="bg-blue-50 text-blue-700 hover:bg-blue-100 px-3 py-1.5 rounded font-medium">FS02 (P/L)</a>
+    {% else %}
+      <a href="/fs/FS01/{{ period.id }}/{{ company.id }}"
+         class="bg-blue-50 text-blue-700 hover:bg-blue-100 px-3 py-1.5 rounded font-medium">FS01 (B/S)</a>
+    {% endif %}
+    <a href="/export/{{ period.id }}/{{ company.id }}"
+       class="bg-green-600 text-white hover:bg-green-700 px-3 py-1.5 rounded font-medium">↓ Excel</a>
+  </div>
+</div>
+
+<!-- 범례 -->
+<div class="flex gap-4 text-xs mb-4">
+  <span class="flex items-center gap-1">
+    <span class="w-4 h-4 bg-yellow-100 border rounded"></span> 차이 있음 (소명 완료)
+  </span>
+  <span class="flex items-center gap-1">
+    <span class="w-4 h-4 bg-red-100 border rounded"></span> 차이 있음 (미소명)
+  </span>
+  <span class="flex items-center gap-1">
+    <span class="w-4 h-4 bg-blue-100 border rounded"></span> 소계·합계
+  </span>
+</div>
+
+<!-- FS 테이블 -->
+<div class="bg-white rounded-xl border shadow-sm overflow-x-auto">
+  <table class="w-full text-xs border-collapse min-w-[900px]">
+    <thead>
+      <tr class="bg-blue-900 text-white">
+        <th class="px-3 py-2 text-left w-32">계정코드</th>
+        <th class="px-3 py-2 text-left">계정명</th>
+        <th class="px-3 py-2 num w-32">본사보고 (K)</th>
+        <th class="px-3 py-2 num w-32">감사수치 (L)</th>
+        <th class="px-3 py-2 num w-32">차이 (N)</th>
+        <th class="px-3 py-2 text-left w-64">소명 (O)</th>
+        <th class="px-3 py-2 text-center w-24">분류</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+        {% if row.is_total %}
+          {# 소계·합계 행 #}
+          <tr class="row-total border-t border-blue-200">
+            <td class="px-3 py-1.5 text-blue-700 font-mono text-xs">{{ row.account_code or '' }}</td>
+            <td class="px-3 py-1.5 font-bold text-blue-900 pl-{{ (2 if row.level2 else 0) + 3 }}">
+              {{ row.account_name }}
+            </td>
+            <td class="px-3 py-1.5 num font-bold">{{ "{:,.0f}".format(row.reported) }}</td>
+            <td class="px-3 py-1.5 num font-bold">{{ "{:,.0f}".format(row.audited) }}</td>
+            <td class="px-3 py-1.5 num font-bold {% if row.variance != 0 %}text-red-700{% endif %}">
+              {{ "{:,.0f}".format(row.variance) if row.variance != 0 else '' }}
+            </td>
+            <td class="px-3 py-1.5"></td>
+            <td class="px-3 py-1.5"></td>
+          </tr>
+        {% else %}
+          {# 일반 계정 행 #}
+          {% if row.diff_code == 'UNEXPLAINED' and row.variance != 0 %}
+            {% set row_class = 'row-diff-unexplained' %}
+          {% elif row.variance != 0 and row.diff_code != 'NONE' %}
+            {% set row_class = 'row-diff-explained' %}
+          {% else %}
+            {% set row_class = '' %}
+          {% endif %}
+          <tr class="border-t hover:bg-gray-50 {{ row_class }}" id="row-{{ row.account_code }}">
+            <td class="px-3 py-1.5 font-mono text-gray-500">{{ row.account_code or '' }}</td>
+            <td class="px-3 py-1.5 pl-6">{{ row.account_name }}</td>
+            <td class="px-3 py-1.5 num">{{ "{:,.0f}".format(row.reported) if row.reported else '' }}</td>
+            <td class="px-3 py-1.5 num">{{ "{:,.0f}".format(row.audited) if row.audited else '' }}</td>
+            <td class="px-3 py-1.5 num {% if row.variance != 0 %}font-semibold{% endif %}">
+              {{ "{:,.0f}".format(row.variance) if row.variance != 0 else '' }}
+            </td>
+            <!-- 소명 입력 -->
+            <td class="px-2 py-1">
+              {% if row.variance != 0 and not readonly %}
+                <form action="/fs/{{ sheet }}/{{ period.id }}/{{ company.id }}/remark"
+                      method="post" class="flex gap-1 items-center">
+                  <input type="hidden" name="account_code" value="{{ row.account_code }}" />
+                  <input type="text" name="text"
+                         value="{{ row.remark_text or '' }}"
+                         placeholder="소명 입력..."
+                         class="flex-1 border rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-400
+                           {% if row.diff_code == 'UNEXPLAINED' %}border-red-300 bg-red-50
+                           {% else %}border-gray-300{% endif %}" />
+                  <select name="diff_code"
+                          class="border rounded px-1 py-1 text-xs focus:outline-none">
+                    <option value="">자동</option>
+                    <option value="GAAP_DIFF" {% if row.diff_code == 'GAAP_DIFF' %}selected{% endif %}>GAAP 차이</option>
+                    <option value="AUDIT_ADJ" {% if row.diff_code == 'AUDIT_ADJ' %}selected{% endif %}>감사조정</option>
+                    <option value="EXPLAINED" {% if row.diff_code == 'EXPLAINED' %}selected{% endif %}>기타 소명</option>
+                  </select>
+                  <button type="submit"
+                          class="bg-blue-700 text-white hover:bg-blue-600 px-2 py-1 rounded text-xs">저장</button>
+                </form>
+              {% elif row.remark_text %}
+                <span class="text-gray-600">{{ row.remark_text }}</span>
+              {% endif %}
+            </td>
+            <!-- 분류 배지 -->
+            <td class="px-3 py-1.5 text-center">
+              {% if row.diff_code == 'UNEXPLAINED' and row.variance != 0 %}
+                <span class="bg-red-100 text-red-700 px-1.5 py-0.5 rounded text-xs font-semibold">미소명</span>
+              {% elif row.diff_code == 'GAAP_DIFF' %}
+                <span class="bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded text-xs">GAAP</span>
+              {% elif row.diff_code == 'AUDIT_ADJ' %}
+                <span class="bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded text-xs">감사조정</span>
+              {% elif row.diff_code == 'EXPLAINED' %}
+                <span class="bg-green-100 text-green-700 px-1.5 py-0.5 rounded text-xs">소명완료</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,1017 @@
+{% extends "base.html" %}
+{% set lang = request.cookies.get('lang', 'ko') %}
+{% block title %}{% if lang == 'en' %}Intercompany Reconciliation{% else %}내부거래 대사{% endif %}{% endblock %}
+{% block main_class %}w-full{% endblock %}
+
+{% block content %}
+<div class="flex items-center justify-between mb-3">
+  <div>
+    <a href="/dashboard" class="text-gray-400 hover:text-gray-600 text-xs">← {% if lang == 'en' %}Dashboard{% else %}대시보드{% endif %}</a>
+    <h2 class="text-lg font-bold text-blue-900 mt-1">
+      {% if lang == 'en' %}Intercompany Reconciliation{% else %}내부거래 대사{% endif %}
+    </h2>
+  </div>
+</div>
+
+<!-- 상단 영역(탭+조회조건+액션버튼)은 스크롤해도 항상 보이도록 틀고정 -->
+<div style="position:sticky;top:0;z-index:20;background:#f9fafb;">
+<!-- 탭: Upload(Goods) / Upload(Others) / Compare -->
+<div class="flex gap-0 border-b-2 border-blue-900 mb-0">
+  {% for t, label in [('upload_goods', 'Upload (Goods)'), ('upload_others', 'Upload (Others)'), ('compare', 'Comparison' if lang == 'en' else 'Comparison (대사)')] %}
+  <a href="/intercompany/{{ period.id }}/{{ company.id }}?tab={{ t }}"
+     class="px-5 py-2 text-sm font-medium border border-b-0 rounded-t transition-colors
+       {% if tab == t %}bg-blue-900 text-white border-blue-900
+       {% else %}bg-gray-100 text-gray-600 border-gray-300 hover:bg-gray-200 hover:text-gray-800{% endif %}">
+    {{ label }}
+  </a>
+  {% endfor %}
+</div>
+
+<div class="bg-white border border-t-0 border-gray-300">
+
+  <!-- 조회조건 -->
+  <div class="border-b border-gray-200 px-4 py-3">
+    <form id="filter-form" method="get" class="flex flex-wrap items-end gap-3">
+      <input type="hidden" name="tab" value="{{ tab }}">
+      <div>
+        <label class="block text-[11px] text-gray-500 mb-0.5">{% if lang == 'en' %}Year{% else %}대상년도{% endif %}</label>
+        <select id="f-year" class="border rounded px-2 py-1 text-xs" onchange="navigateResolve()">
+          {% for y in available_years %}
+          <option value="{{ y }}" {% if y == period.year %}selected{% endif %}>{{ y }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] text-gray-500 mb-0.5">{% if lang == 'en' %}Quarter{% else %}분기{% endif %}</label>
+        <select id="f-quarter" class="border rounded px-2 py-1 text-xs" onchange="navigateResolve()">
+          {% for q in [1,2,3,4] %}
+          <option value="{{ q }}" {% if q == period.quarter %}selected{% endif %}>Q{{ q }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] text-gray-500 mb-0.5">{% if lang == 'en' %}Type{% else %}유형{% endif %}</label>
+        {% if current_user.role == 'admin' %}
+        <div class="ms-dropdown relative">
+          <button type="button" class="ms-btn border rounded px-2 py-1 text-xs bg-white w-36 text-left flex items-center justify-between gap-1" data-all-label="ALL" onclick="toggleMsDropdown(this)">
+            <span class="ms-label truncate">ALL</span><span class="text-gray-400 text-[9px]">▾</span>
+          </button>
+          <div class="ms-panel hidden absolute z-30 bg-white border rounded shadow-lg mt-1 w-52 max-h-56 overflow-y-auto p-2">
+            <label class="flex items-center gap-1.5 py-0.5 text-xs font-semibold border-b mb-1 pb-1 cursor-pointer">
+              <input type="checkbox" class="ms-all" onchange="toggleMsAll(this)">
+              {% if lang == 'en' %}All{% else %}전체{% endif %}
+            </label>
+            {% for code, label in (type_options if tab != 'compare' else all_account_types) %}
+            <label class="flex items-center gap-1.5 py-0.5 text-xs whitespace-nowrap hover:bg-gray-50 px-1 rounded cursor-pointer">
+              <input type="checkbox" class="ms-item" name="account_type" value="{{ code }}" data-short="{{ code }}" {% if code in selected_account_types %}checked{% endif %}>
+              {{ label }}
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+        {% else %}
+        <select name="account_type" class="border rounded px-2 py-1 text-xs" onchange="document.getElementById('filter-form').submit()">
+          <option value="ALL" {% if not selected_account_types %}selected{% endif %}>ALL</option>
+          {% for code, label in (type_options if tab != 'compare' else all_account_types) %}
+          <option value="{{ code }}" {% if code in selected_account_types %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {% endif %}
+      </div>
+      <div>
+        <label class="block text-[11px] text-gray-500 mb-0.5">{% if lang == 'en' %}Entity{% else %}법인{% endif %}</label>
+        {% if current_user.role == 'admin' and company.code == '1000' %}
+        <div class="ms-dropdown relative">
+          <button type="button" class="ms-btn border rounded px-2 py-1 text-xs bg-white w-40 text-left flex items-center justify-between gap-1" data-all-label="{% if lang == 'en' %}All{% else %}전체{% endif %}" onclick="toggleMsDropdown(this)">
+            <span class="ms-label truncate">{{ company.code }}</span><span class="text-gray-400 text-[9px]">▾</span>
+          </button>
+          <div class="ms-panel hidden absolute z-30 bg-white border rounded shadow-lg mt-1 w-64 max-h-56 overflow-y-auto p-2">
+            <label class="flex items-center gap-1.5 py-0.5 text-xs font-semibold border-b mb-1 pb-1 cursor-pointer">
+              <input type="checkbox" class="ms-all" onchange="toggleMsAll(this)">
+              {% if lang == 'en' %}All{% else %}전체{% endif %}
+            </label>
+            {% for c in my_companies %}
+            <label class="flex items-center gap-1.5 py-0.5 text-xs whitespace-nowrap hover:bg-gray-50 px-1 rounded cursor-pointer">
+              <input type="checkbox" class="ms-item" name="entity_id" value="{{ c.id }}" data-short="{{ c.code }}" {% if c.id in selected_entity_ids %}checked{% endif %}>
+              {{ c.code }} — {{ c.name }}{% if not c.is_active %} ({% if lang == 'en' %}Inactive{% else %}비활성{% endif %}){% endif %}
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+        {% else %}
+        <select id="f-company" class="border rounded px-2 py-1 text-xs" onchange="location = '/intercompany/{{ period.id }}/' + this.value + '?tab={{ tab }}'">
+          {% for c in my_companies %}
+          <option value="{{ c.id }}" {% if c.id == company.id %}selected{% endif %}>{{ c.code }} — {{ c.name }}{% if not c.is_active %} ({% if lang == 'en' %}Inactive{% else %}비활성{% endif %}){% endif %}</option>
+          {% endfor %}
+        </select>
+        {% endif %}
+      </div>
+      <div>
+        <label class="block text-[11px] text-gray-500 mb-0.5">{% if lang == 'en' %}CounterParty{% else %}거래상대방{% endif %}</label>
+        {% if current_user.role == 'admin' %}
+        <div class="ms-dropdown relative">
+          <button type="button" class="ms-btn border rounded px-2 py-1 text-xs bg-white w-40 text-left flex items-center justify-between gap-1" data-all-label="{% if lang == 'en' %}All{% else %}전체{% endif %}" onclick="toggleMsDropdown(this)">
+            <span class="ms-label truncate">{% if lang == 'en' %}All{% else %}전체{% endif %}</span><span class="text-gray-400 text-[9px]">▾</span>
+          </button>
+          <div class="ms-panel hidden absolute z-30 bg-white border rounded shadow-lg mt-1 w-64 max-h-56 overflow-y-auto p-2">
+            <label class="flex items-center gap-1.5 py-0.5 text-xs font-semibold border-b mb-1 pb-1 cursor-pointer">
+              <input type="checkbox" class="ms-all" onchange="toggleMsAll(this)">
+              {% if lang == 'en' %}All{% else %}전체{% endif %}
+            </label>
+            {% for cp in counterparties %}
+            <label class="flex items-center gap-1.5 py-0.5 text-xs whitespace-nowrap hover:bg-gray-50 px-1 rounded cursor-pointer">
+              <input type="checkbox" class="ms-item" name="counterparty_id" value="{{ cp.id }}" data-short="{{ cp.code }}" {% if cp.id in selected_counterparty_ids %}checked{% endif %}>
+              {{ cp.code }} — {{ cp.name }}{% if not cp.is_active %} ({% if lang == 'en' %}Inactive{% else %}비활성{% endif %}){% endif %}
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+        {% else %}
+        <select name="counterparty_id" class="border rounded px-2 py-1 text-xs" onchange="document.getElementById('filter-form').submit()">
+          <option value="">{% if lang == 'en' %}All{% else %}전체{% endif %}</option>
+          {% for cp in counterparties %}
+          <option value="{{ cp.id }}" {% if cp.id in selected_counterparty_ids %}selected{% endif %}>{{ cp.code }} — {{ cp.name }}{% if not cp.is_active %} ({% if lang == 'en' %}Inactive{% else %}비활성{% endif %}){% endif %}</option>
+          {% endfor %}
+        </select>
+        {% endif %}
+      </div>
+      {% if tab != 'compare' %}
+      <button type="submit" class="bg-blue-900 hover:bg-blue-800 text-white text-xs px-4 py-1.5 rounded font-semibold">
+        {% if lang == 'en' %}Search{% else %}조회{% endif %}
+      </button>
+      {% endif %}
+      {% if tab != 'compare' %}
+      <div class="flex gap-2 ml-auto">
+        <a href="/intercompany/{{ period.id }}/{{ company.id }}/template"
+           class="bg-green-700 hover:bg-green-600 text-white text-xs px-4 py-1.5 rounded font-semibold">
+          {% if lang == 'en' %}Form Download{% else %}양식 다운로드{% endif %}
+        </a>
+        {% if not readonly %}
+        <button type="button" onclick="document.getElementById('fileInput').click()"
+                class="bg-blue-700 hover:bg-blue-600 text-white text-xs px-4 py-1.5 rounded font-semibold">
+          {% if lang == 'en' %}File Upload{% else %}파일 업로드{% endif %}
+        </button>
+        <input type="file" id="fileInput" accept=".xlsx,.xlsm" class="hidden" onchange="handleFileUpload(this)">
+        {% endif %}
+      </div>
+      {% endif %}
+    </form>
+    <p class="text-[11px] text-gray-400 mt-2">
+      {% if tab == 'compare' %}
+        {% if lang == 'en' %}
+        Compares transaction balances with the counterparty.
+        {% else %}
+        거래상대방과의 거래 잔액을 비교합니다.
+        {% endif %}
+      {% else %}
+        {% if lang == 'en' %}
+        One file covers both sheets: <b>IT01</b> rows upload into Upload(Goods), <b>IT02</b> rows into Upload(Others). Row 1 is the header, data starts from row 2.
+        {% else %}
+        파일 하나로 두 시트를 함께 업로드합니다 — <b>IT01</b> 시트는 Upload(Goods)로, <b>IT02</b> 시트는 Upload(Others)로 자동 반영됩니다. 1행은 헤더이며 2행부터 데이터가 입력되어야 합니다.
+        {% endif %}
+      {% endif %}
+    </p>
+  </div>
+
+  {% if tab != 'compare' %}
+  <!-- Upload 그리드 -->
+  <div class="flex items-center justify-between px-4 pt-3">
+    <div class="text-xs text-gray-500">
+      {% if lang == 'en' %}Results{% else %}조회결과{% endif %} <span class="font-bold text-blue-900">{{ entries|length }}</span> {% if lang == 'en' %}rows{% else %}건{% endif %}
+    </div>
+    {% if not readonly %}
+    <div class="flex gap-2">
+      <button onclick="toggleAddRow()" class="bg-blue-900 hover:bg-blue-800 text-white text-xs px-3 py-1.5 rounded font-semibold">Add</button>
+      <button onclick="deleteSelected()" class="border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs px-3 py-1.5 rounded font-semibold">{% if lang == 'en' %}Delete{% else %}삭제{% endif %}</button>
+      <a href="/intercompany/{{ period.id }}/{{ company.id }}/export?scope={{ 'goods' if tab == 'upload_goods' else 'others' }}{% for cid in selected_counterparty_ids %}&counterparty_id={{ cid }}{% endfor %}{% for eid in selected_entity_ids %}&entity_id={{ eid }}{% endfor %}"
+         class="border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs px-3 py-1.5 rounded font-semibold inline-block">{% if lang == 'en' %}Export{% else %}엑셀변환{% endif %}</a>
+      <button onclick="window.print()" class="border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs px-3 py-1.5 rounded font-semibold">{% if lang == 'en' %}Print{% else %}출력{% endif %}</button>
+    </div>
+    {% endif %}
+  </div>
+
+  <div id="upload-status" class="px-4 text-xs" style="min-height:18px;"></div>
+  </div>
+</div>
+
+<div class="bg-white border-x border-b border-gray-300 rounded-b-xl">
+  <div class="p-4">
+    <div class="bg-white rounded-xl border shadow-sm" style="overflow:auto;max-height:calc(100vh - 300px);">
+    {% set entry_columns = [
+      (1, 'num', 'center', 'Year', 64),
+      (2, 'num', 'center', 'Quarter', 72),
+      (3, 'text', 'center', 'Type', 90),
+      (4, 'text', 'center', ('Company' if lang == 'en' else '법인'), 90),
+      (5, 'text', 'center', ('CounterParty' if lang == 'en' else '거래상대방'), 140),
+      (6, 'text', 'center', ('Transaction Date' if lang == 'en' else '거래일자'), 110),
+      (7, 'text', 'center', 'COA', 110),
+      (8, 'text', 'center', 'Currency', 80),
+      (9, 'num', 'right', 'Amount', 110),
+      (10, 'text', 'center', 'Memo', 160),
+      (11, 'text', 'center', 'Operator', 90),
+      (12, 'text', 'center', 'Operated', 130),
+    ] %}
+    <table class="w-full text-xs border-collapse table-fixed" id="entries-table" style="min-width:1400px;">
+      <colgroup>
+        <col style="width:36px;">
+        {% for col, dtype, align, label, width in entry_columns %}
+        <col data-col="{{ col }}" style="width:{{ width }}px;">
+        {% endfor %}
+      </colgroup>
+      <thead style="position:sticky;top:0;z-index:10;">
+        <tr class="bg-blue-900 text-white">
+          <th class="px-3 py-2 text-center align-bottom"><input type="checkbox" onclick="toggleAll(this)"></th>
+          {% for col, dtype, align, label, width in entry_columns %}
+          <th class="px-2 py-1.5 text-{{ align }} relative" data-col="{{ col }}" data-type="{{ dtype }}">
+            <div class="flex items-center {{ 'justify-center' if align == 'center' else ('justify-end' if align == 'right' else 'justify-between') }} gap-1 overflow-hidden">
+              <span class="truncate">{{ label }}</span>
+              <span class="col-flt-arrow cursor-pointer opacity-90 shrink-0" data-table="entries" data-col="{{ col }}" data-type="{{ dtype }}" title="{% if lang == 'en' %}Sort / Filter{% else %}정렬/필터{% endif %}" onclick="openColFilter('entries', {{ col }}, '{{ dtype }}', this)" style="font-size:9px;">▼</span>
+            </div>
+            <div class="col-resize-handle" data-col="{{ col }}" title="{% if lang == 'en' %}Drag to resize{% else %}드래그해서 너비 조절{% endif %}" style="position:absolute;top:0;right:0;width:6px;height:100%;cursor:col-resize;z-index:5;"></div>
+          </th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody id="entries-body">
+        {% if not entries %}
+        <tr id="empty-row"><td colspan="13" class="px-4 py-8 text-center text-gray-400">{% if lang == 'en' %}No data.{% else %}데이터가 없습니다.{% endif %}</td></tr>
+        {% endif %}
+        {% for e in entries %}
+        <tr class="border-t hover:bg-gray-50" data-id="{{ e.id }}">
+          <td class="px-3 py-2 text-center"><input type="checkbox" class="row-check" value="{{ e.id }}"></td>
+          <td class="px-3 py-2 text-center truncate">{{ period.year }}</td>
+          <td class="px-3 py-2 text-center truncate">{{ period.quarter }}</td>
+          <td class="px-3 py-2 text-center truncate">{{ e.account_type_label }}</td>
+          <td class="px-3 py-2 text-center truncate">{{ e.company_code }}</td>
+          <td class="px-3 py-2 text-center truncate" title="{{ e.counterparty_code }}{% if not e.counterparty_active %} ({% if lang == 'en' %}Inactive{% else %}비활성{% endif %}){% endif %}">{{ e.counterparty_code }}{% if not e.counterparty_active %} <span class="text-gray-400">({% if lang == 'en' %}Inactive{% else %}비활성{% endif %})</span>{% endif %}</td>
+          <td class="px-3 py-2 text-center truncate">{{ e.txn_date.strftime('%Y-%m-%d') if e.txn_date else '' }}</td>
+          <td class="px-3 py-2 text-center font-mono truncate" title="{{ e.account_name }}">{{ e.account_code }}</td>
+          <td class="px-3 py-2 text-center truncate">{{ e.currency }}</td>
+          <td class="px-3 py-2 num truncate">{{ e.amount|fmtnum }}</td>
+          <td class="px-3 py-2 text-center truncate" title="{{ e.description }}">{{ e.description }}</td>
+          <td class="px-3 py-2 text-center truncate">{{ e.operator }}</td>
+          <td class="px-3 py-2 text-center truncate" title="KST">{{ e.operated.strftime('%Y-%m-%d %H:%M') if e.operated else '' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+
+    {% if not readonly %}
+    <!-- 수기 추가 폼 (숨김) -->
+    <div id="add-row-form" class="hidden mt-3 bg-gray-50 border rounded-lg p-3">
+      <div class="flex flex-wrap gap-2 items-end">
+        <div>
+          <label class="block text-[11px] text-gray-500 mb-0.5">{% if lang == 'en' %}Account Code{% else %}계정코드{% endif %}</label>
+          <select id="add-account-code" class="border rounded px-2 py-1 text-xs w-72">
+            {% for c in coa_choices %}
+            <option value="{{ c.code }}">{{ c.code }} — {{ c.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] text-gray-500 mb-0.5">{% if lang == 'en' %}CounterParty{% else %}거래상대방{% endif %}</label>
+          <select id="add-counterparty" class="border rounded px-2 py-1 text-xs w-44">
+            {% for cp in active_counterparties %}
+            <option value="{{ cp.id }}">{{ cp.code }} — {{ cp.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] text-gray-500 mb-0.5">{% if lang == 'en' %}Transaction Date{% else %}거래일자{% endif %}</label>
+          <input id="add-txn-date" type="date" class="border rounded px-2 py-1 text-xs">
+        </div>
+        <div>
+          <label class="block text-[11px] text-gray-500 mb-0.5">{% if lang == 'en' %}Currency{% else %}통화{% endif %}</label>
+          <select id="add-currency" class="border rounded px-2 py-1 text-xs w-24">
+            {% for cur in ['KRW','USD','EUR','CNY','JPY','VND','THB'] %}
+            <option value="{{ cur }}">{{ cur }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] text-gray-500 mb-0.5">{% if lang == 'en' %}Amount{% else %}금액{% endif %}</label>
+          <input id="add-amount" type="text" inputmode="decimal" class="border rounded px-2 py-1 text-xs w-32 text-right font-mono">
+        </div>
+        <div class="flex-1">
+          <label class="block text-[11px] text-gray-500 mb-0.5">{% if lang == 'en' %}Memo{% else %}적요{% endif %}</label>
+          <input id="add-description" type="text" class="border rounded px-2 py-1 text-xs w-full">
+        </div>
+        <button onclick="submitAddRow()" class="bg-blue-900 hover:bg-blue-800 text-white text-xs px-4 py-1.5 rounded font-semibold">
+          {% if lang == 'en' %}Save{% else %}저장{% endif %}
+        </button>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  </div>
+
+  {% else %}
+  <!-- Compare 그리드 -->
+  {% set status_style = {
+    'EXACT_MATCH':  {'row': '', 'badge': 'bg-green-50 text-green-700', 'ko': '완전일치', 'en': 'Exact Match'},
+    'BUCKET_MATCH': {'row': 'bg-blue-50', 'badge': 'bg-blue-50 text-blue-700', 'ko': '일치 (분류차이)', 'en': 'Match (Class. Diff)'},
+    'GROUP_MATCH':  {'row': 'bg-purple-50', 'badge': 'bg-purple-50 text-purple-700', 'ko': '일치 (성격군차이)', 'en': 'Match (Group Diff)'},
+    'MISMATCH':     {'row': 'row-diff-unexplained', 'badge': 'bg-red-50 text-red-600 font-medium', 'ko': '불일치', 'en': 'Mismatch'},
+    'NO_DATA':      {'row': 'bg-gray-50', 'badge': 'bg-gray-100 text-gray-500', 'ko': '상대방 미입력', 'en': 'Not Reported'},
+  } %}
+  <div class="px-4 pt-3 flex items-center justify-between flex-wrap gap-2">
+    <div class="text-xs text-gray-500 flex items-center flex-wrap gap-x-3 gap-y-1">
+      <span>{% if lang == 'en' %}Results{% else %}조회결과{% endif %} <span class="font-bold text-blue-900">{{ compare_results|length }}</span> {% if lang == 'en' %}rows{% else %}건{% endif %}</span>
+      {% for code, s in status_style.items() %}
+      <span class="{{ s.badge }} px-1.5 py-0.5 rounded-full">{{ s.en if lang == 'en' else s.ko }}</span>
+      {% endfor %}
+      <span class="inline-flex items-center gap-1"><span class="text-red-600 font-bold">■</span>{% if lang == 'en' %}my amount is higher{% else %}내 금액이 더 큼{% endif %}</span>
+      <span class="inline-flex items-center gap-1"><span class="text-blue-600 font-bold">■</span>{% if lang == 'en' %}counterparty amount is higher{% else %}상대 금액이 더 큼{% endif %}</span>
+    </div>
+    <div class="flex gap-2">
+      <button type="submit" form="filter-form" name="run" value="1" class="bg-green-700 hover:bg-green-600 text-white text-xs px-4 py-1.5 rounded font-semibold">
+        Compare Start
+      </button>
+      <a href="/intercompany/{{ period.id }}/{{ company.id }}/compare/export?{% for cid in selected_counterparty_ids %}counterparty_id={{ cid }}&{% endfor %}{% for at in selected_account_types %}account_type={{ at }}&{% endfor %}{% for eid in selected_entity_ids %}entity_id={{ eid }}&{% endfor %}lang={{ lang }}"
+         class="border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs px-3 py-1.5 rounded font-semibold inline-block">{% if lang == 'en' %}Export{% else %}엑셀변환{% endif %}</a>
+      <button onclick="window.print()" class="border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs px-3 py-1.5 rounded font-semibold">{% if lang == 'en' %}Print{% else %}출력{% endif %}</button>
+    </div>
+  </div>
+  </div>
+</div>
+
+<div class="bg-white border-x border-b border-gray-300 rounded-b-xl">
+  <div class="p-4">
+    <div class="bg-white rounded-xl border shadow-sm" style="overflow:auto;max-height:calc(100vh - 300px);">
+    {% set compare_columns = [
+      (0, 'text', 'center', 'Type', 90),
+      (1, 'text', 'center', ('Company' if lang == 'en' else '법인'), 70),
+      (2, 'text', 'center', ('CounterParty' if lang == 'en' else '거래상대방'), 90),
+      (3, 'text', 'center', 'COA', 90),
+      (4, 'text', 'center', ('COA Name' if lang == 'en' else '계정명'), 170),
+      (5, 'text', 'center', ('Currency' if lang == 'en' else '통화'), 70),
+      (6, 'num', 'center', ('Amount' if lang == 'en' else '금액'), 110),
+      (7, 'text', 'center', ('Match Result' if lang == 'en' else '매칭결과'), 130),
+      (8, 'num', 'center', ('Variance' if lang == 'en' else '차이'), 110),
+      (9, 'text', 'center', ('Company' if lang == 'en' else '법인'), 70),
+      (10, 'text', 'center', ('CounterParty' if lang == 'en' else '거래상대방'), 90),
+      (11, 'text', 'center', 'COA', 90),
+      (12, 'text', 'center', ('COA Name' if lang == 'en' else '계정명'), 170),
+      (13, 'num', 'center', ('Amount' if lang == 'en' else '금액'), 110),
+    ] %}
+    <table class="w-full text-xs border-collapse table-fixed" id="compare-table" style="min-width:1500px;">
+      <colgroup>
+        {% for col, dtype, align, label, width in compare_columns %}
+        <col data-col="{{ col }}" style="width:{{ width }}px;">
+        {% endfor %}
+      </colgroup>
+      <thead>
+        <tr class="bg-blue-900 text-white" style="position:sticky;top:0;z-index:10;">
+          {% for col, dtype, align, label, width in compare_columns %}
+          <th class="px-2 py-1.5 text-{{ align }} relative {{ 'border-l-2 border-gray-400' if col in (7, 9) else '' }} {{ 'bg-yellow-400 text-black' if col in (7, 8) else '' }}" data-col="{{ col }}" data-type="{{ dtype }}">
+            <div class="flex items-center {{ 'justify-center' if align == 'center' else ('justify-end' if align == 'right' else 'justify-between') }} gap-1 overflow-hidden">
+              <span class="truncate">{{ label }}</span>
+              <span class="col-flt-arrow cursor-pointer {{ 'opacity-70' if col in (7, 8) else 'opacity-90' }} shrink-0" data-table="compare" data-col="{{ col }}" data-type="{{ dtype }}" title="{% if lang == 'en' %}Sort / Filter{% else %}정렬/필터{% endif %}" onclick="openColFilter('compare', {{ col }}, '{{ dtype }}', this)" style="font-size:9px;">▼</span>
+            </div>
+            <div class="col-resize-handle" data-col="{{ col }}" title="{% if lang == 'en' %}Drag to resize{% else %}드래그해서 너비 조절{% endif %}" style="position:absolute;top:0;right:0;width:6px;height:100%;cursor:col-resize;z-index:5;"></div>
+          </th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody id="compare-body">
+        {% if not compare_results %}
+        <tr id="compare-empty-row"><td colspan="14" class="px-4 py-8 text-center text-gray-400">
+          {% if not compare_started %}
+            {% if lang == 'en' %}Set your filters above and click "Compare Start" to run the reconciliation.{% else %}위에서 조건을 선택한 뒤 "Compare Start"를 눌러 대사를 실행하세요.{% endif %}
+          {% else %}
+            {% if lang == 'en' %}No data.{% else %}데이터가 없습니다.{% endif %}
+          {% endif %}
+        </td></tr>
+        {% endif %}
+        {% for r in compare_results %}
+        {% set s = status_style.get(r.status, {'row': '', 'badge': 'bg-gray-100 text-gray-500', 'ko': r.status, 'en': r.status}) %}
+        {% set var_color = 'text-red-600' if r.variance > 0.005 else ('text-blue-600' if r.variance < -0.005 else 'text-gray-700') %}
+        {% set no_data = r.status == 'NO_DATA' %}
+        <tr class="border-t hover:bg-gray-50 {{ s.row }}">
+          <td class="px-2 py-1.5 text-center truncate">{{ r.account_type_label }}</td>
+          <td class="px-2 py-1.5 text-center truncate">{{ r.my_company_code }}</td>
+          <td class="px-2 py-1.5 text-center truncate" title="{{ r.counterparty_name }}">{{ r.counterparty_code }}{% if not r.counterparty_active %} <span class="text-gray-400">({% if lang == 'en' %}Inactive{% else %}비활성{% endif %})</span>{% endif %}</td>
+          <td class="px-2 py-1.5 text-center font-mono truncate">{{ r.account_code or '' }}</td>
+          <td class="px-2 py-1.5 text-center truncate" title="{{ r.account_name }}">{{ r.account_name }}</td>
+          <td class="px-2 py-1.5 text-center truncate">{{ r.currency }}</td>
+          <td class="px-2 py-1.5 num-center truncate">{{ r.my_amount|fmtnum }}</td>
+          <td class="px-2 py-1.5 text-center border-l-2 border-gray-300">
+            <span class="{{ s.badge }} px-2 py-0.5 rounded-full text-xs" title="{% if r.status == 'GROUP_MATCH' %}{% if lang == 'en' %}{{ r.group_label }} group total — mine: {{ r.group_my_total|fmtnum }} / theirs: {{ r.group_their_total|fmtnum }} (different account classification, same overall claim/obligation){% else %}{{ r.group_label }} 성격군 합계 — 본인: {{ r.group_my_total|fmtnum }} / 상대: {{ r.group_their_total|fmtnum }} (계정 분류는 다르지만 채권·채무 총액은 일치){% endif %}{% else %}{% if lang == 'en' %}{{ r.bucket_label }} bucket total — mine: {{ r.bucket_my_total|fmtnum }} / theirs: {{ r.bucket_their_total|fmtnum }}{% if r.mapping_missing %} — no mapping defined for the counterparty's account{% endif %}{% else %}{{ r.bucket_label }} 성격군 합계 — 본인: {{ r.bucket_my_total|fmtnum }} / 상대: {{ r.bucket_their_total|fmtnum }}{% if r.mapping_missing %} — 상대 계정에 대한 매핑 없음{% endif %}{% endif %}{% endif %}">{{ s.en if lang == 'en' else s.ko }}{% if r.mapping_missing %} ⚠{% endif %}</span>
+          </td>
+          <td class="px-2 py-1.5 num-center font-semibold truncate {{ var_color }}">{{ '' if no_data else r.variance|fmtnum }}</td>
+          <td class="px-2 py-1.5 text-center truncate border-l-2 border-gray-300">{{ '' if no_data else r.counterparty_code }}</td>
+          <td class="px-2 py-1.5 text-center truncate">{{ '' if no_data else r.my_company_code }}</td>
+          <td class="px-2 py-1.5 text-center font-mono truncate">{{ '' if no_data else (r.their_account_code or '') }}</td>
+          <td class="px-2 py-1.5 text-center truncate" title="{{ '' if no_data else r.their_account_name }}">{{ '' if no_data else r.their_account_name }}</td>
+          <td class="px-2 py-1.5 num-center truncate">{{ '' if no_data else r.their_amount|fmtnum }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <!-- 세부항목 -->
+  <div class="px-4 pt-1 flex items-center justify-between flex-wrap gap-2">
+    <span class="text-xs text-gray-500">{% if lang == 'en' %}Detail (underlying raw entries){% else %}세부항목 (원본 거래 내역){% endif %}</span>
+    <input id="compareDetailSearch" type="text" oninput="filterCompareDetail()"
+           placeholder="{% if lang == 'en' %}Search company, COA, memo…{% else %}법인, 계정, 적요 등으로 검색…{% endif %}"
+           class="border rounded px-3 py-1.5 text-xs w-72">
+  </div>
+  {% set detail_columns = [
+      (0, 'text', ('Type' if lang == 'en' else '유형')),
+      (1, 'text', ('Company' if lang == 'en' else '법인')),
+      (2, 'text', ('CounterParty' if lang == 'en' else '상대방')),
+      (3, 'text', ('Date' if lang == 'en' else '일자')),
+      (4, 'text', 'COA'),
+      (5, 'text', ('Currency' if lang == 'en' else '통화')),
+      (6, 'num', ('Amount' if lang == 'en' else '금액')),
+      (7, 'text', ('Memo' if lang == 'en' else '적요')),
+  ] %}
+  <div class="p-4 pt-2 grid grid-cols-2 gap-3">
+    <div class="bg-white rounded-xl border shadow-sm overflow-hidden">
+      <div class="bg-blue-900 text-white text-xs font-semibold px-3 py-1.5">{% if lang == 'en' %}Mine{% else %}내 데이터{% endif %}</div>
+      <div style="overflow-x:auto;max-height:320px;overflow-y:auto;">
+      <table class="w-full text-xs border-collapse">
+        <thead>
+          <tr class="bg-gray-100 text-gray-600">
+            {% for col, dtype, label in detail_columns %}
+            <th class="px-2 py-1.5 text-center relative" data-col="{{ col }}" data-type="{{ dtype }}">
+              <div class="flex items-center justify-center gap-1 overflow-hidden">
+                <span class="truncate">{{ label }}</span>
+                <span class="col-flt-arrow cursor-pointer opacity-70 shrink-0" data-table="detail_mine" data-col="{{ col }}" data-type="{{ dtype }}" title="{% if lang == 'en' %}Sort / Filter{% else %}정렬/필터{% endif %}" onclick="openColFilter('detail_mine', {{ col }}, '{{ dtype }}', this)" style="font-size:9px;">▼</span>
+              </div>
+            </th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody id="compare-detail-mine-body">
+          {% if not compare_detail_mine %}
+          <tr id="compare-detail-mine-empty"><td colspan="8" class="px-4 py-6 text-center text-gray-400">{% if not compare_started %}{% if lang == 'en' %}Click "Compare Start" above.{% else %}위의 "Compare Start"를 눌러주세요.{% endif %}{% else %}{% if lang == 'en' %}No data.{% else %}데이터가 없습니다.{% endif %}{% endif %}</td></tr>
+          {% endif %}
+          {% for e in compare_detail_mine %}
+          <tr class="border-t hover:bg-gray-50 compare-detail-row"
+              data-search="{{ ((e.account_type_label or '') ~ ' ' ~ e.company_code ~ ' ' ~ e.counterparty_code ~ ' ' ~ e.account_code ~ ' ' ~ (e.account_name or '') ~ ' ' ~ e.currency ~ ' ' ~ (e.description or '')) | lower }}">
+            <td class="px-2 py-1 text-center">{{ e.account_type_label }}</td>
+            <td class="px-2 py-1 text-center">{{ e.company_code }}</td>
+            <td class="px-2 py-1 text-center">{{ e.counterparty_code }}</td>
+            <td class="px-2 py-1 text-center">{{ e.txn_date.strftime('%Y-%m-%d') if e.txn_date else '' }}</td>
+            <td class="px-2 py-1 text-center font-mono" title="{{ e.account_name }}">{{ e.account_code }}</td>
+            <td class="px-2 py-1 text-center">{{ e.currency }}</td>
+            <td class="px-2 py-1 num-center">{{ e.amount|fmtnum }}</td>
+            <td class="px-2 py-1 text-center" title="{{ e.description }}">{{ e.description }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>
+    <div class="bg-white rounded-xl border shadow-sm overflow-hidden">
+      <div class="bg-blue-900 text-white text-xs font-semibold px-3 py-1.5">{% if lang == 'en' %}Counterparty{% else %}상대방 데이터{% endif %}</div>
+      <div style="overflow-x:auto;max-height:320px;overflow-y:auto;">
+      <table class="w-full text-xs border-collapse">
+        <thead>
+          <tr class="bg-gray-100 text-gray-600">
+            {% for col, dtype, label in detail_columns %}
+            <th class="px-2 py-1.5 text-center relative" data-col="{{ col }}" data-type="{{ dtype }}">
+              <div class="flex items-center justify-center gap-1 overflow-hidden">
+                <span class="truncate">{{ label }}</span>
+                <span class="col-flt-arrow cursor-pointer opacity-70 shrink-0" data-table="detail_theirs" data-col="{{ col }}" data-type="{{ dtype }}" title="{% if lang == 'en' %}Sort / Filter{% else %}정렬/필터{% endif %}" onclick="openColFilter('detail_theirs', {{ col }}, '{{ dtype }}', this)" style="font-size:9px;">▼</span>
+              </div>
+            </th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody id="compare-detail-theirs-body">
+          {% if not compare_detail_theirs %}
+          <tr id="compare-detail-theirs-empty"><td colspan="8" class="px-4 py-6 text-center text-gray-400">{% if not compare_started %}{% if lang == 'en' %}Click "Compare Start" above.{% else %}위의 "Compare Start"를 눌러주세요.{% endif %}{% else %}{% if lang == 'en' %}No data.{% else %}데이터가 없습니다.{% endif %}{% endif %}</td></tr>
+          {% endif %}
+          {% for e in compare_detail_theirs %}
+          <tr class="border-t hover:bg-gray-50 compare-detail-row"
+              data-search="{{ ((e.account_type_label or '') ~ ' ' ~ e.company_code ~ ' ' ~ e.counterparty_code ~ ' ' ~ e.account_code ~ ' ' ~ (e.account_name or '') ~ ' ' ~ e.currency ~ ' ' ~ (e.description or '')) | lower }}">
+            <td class="px-2 py-1 text-center">{{ e.account_type_label }}</td>
+            <td class="px-2 py-1 text-center">{{ e.company_code }}</td>
+            <td class="px-2 py-1 text-center">{{ e.counterparty_code }}</td>
+            <td class="px-2 py-1 text-center">{{ e.txn_date.strftime('%Y-%m-%d') if e.txn_date else '' }}</td>
+            <td class="px-2 py-1 text-center font-mono" title="{{ e.account_name }}">{{ e.account_code }}</td>
+            <td class="px-2 py-1 text-center">{{ e.currency }}</td>
+            <td class="px-2 py-1 num-center">{{ e.amount|fmtnum }}</td>
+            <td class="px-2 py-1 text-center" title="{{ e.description }}">{{ e.description }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </div>
+  </div>
+  {% endif %}
+
+<!-- Excel-style 정렬/필터 팝업 (Upload/Compare/세부항목 테이블 공용 — 탭과 무관하게 항상 렌더링) -->
+<div id="col-filter-popup" style="display:none;position:fixed;background:white;border:1px solid #c0c0c0;border-radius:3px;box-shadow:0 4px 16px rgba(0,0,0,0.2);z-index:9999;width:220px;font-size:12px;">
+  <div style="padding:4px 8px;border-bottom:1px solid #eee;">
+    <div onclick="colFilterSort(1)" style="padding:4px 2px;cursor:pointer;display:flex;align-items:center;gap:6px;" onmouseover="this.style.background='#f3f4f6'" onmouseout="this.style.background=''">
+      <span>⬆</span><span id="cf-sort-asc-label">{% if lang == 'en' %}Sort Ascending{% else %}오름차순 정렬{% endif %}</span>
+    </div>
+    <div onclick="colFilterSort(-1)" style="padding:4px 2px;cursor:pointer;display:flex;align-items:center;gap:6px;" onmouseover="this.style.background='#f3f4f6'" onmouseout="this.style.background=''">
+      <span>⬇</span><span id="cf-sort-desc-label">{% if lang == 'en' %}Sort Descending{% else %}내림차순 정렬{% endif %}</span>
+    </div>
+  </div>
+  <div style="padding:6px 8px;border-bottom:1px solid #eee;">
+    <input id="cf-search" type="text" placeholder="{% if lang == 'en' %}Search...{% else %}검색...{% endif %}" oninput="colFilterSearchChanged()"
+           style="width:100%;border:1px solid #d1d5db;border-radius:2px;padding:3px 6px;font-size:11px;outline:none;box-sizing:border-box;">
+  </div>
+  <div style="padding:4px 8px;border-bottom:1px solid #eee;">
+    <label style="cursor:pointer;font-size:11px;display:flex;align-items:center;gap:5px;">
+      <input type="checkbox" id="cf-all" onchange="colFilterToggleAll(this.checked)" checked>
+      {% if lang == 'en' %}(Select All){% else %}(모두 선택){% endif %}
+    </label>
+  </div>
+  <div id="cf-list" style="max-height:180px;overflow-y:auto;padding:3px 8px;"></div>
+  <div style="padding:6px 8px;border-top:1px solid #eee;display:flex;gap:6px;justify-content:flex-end;">
+    <button onclick="colFilterCancel()" style="border:1px solid #d1d5db;background:white;border-radius:2px;padding:3px 12px;font-size:11px;cursor:pointer;">{% if lang == 'en' %}Cancel{% else %}취소{% endif %}</button>
+    <button onclick="colFilterApply()" style="background:#1F4E79;color:white;border:none;border-radius:2px;padding:3px 12px;font-size:11px;cursor:pointer;font-weight:600;">{% if lang == 'en' %}OK{% else %}확인{% endif %}</button>
+  </div>
+</div>
+
+<!-- 업로드 검증 오류 팝업 (화면 중앙) -->
+<div id="error-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:10000;align-items:center;justify-content:center;">
+  <div style="background:white;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,0.3);width:90%;max-width:32rem;max-height:80vh;display:flex;flex-direction:column;overflow:hidden;">
+    <div style="background:#1F4E79;color:white;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;">
+      <span id="error-modal-title" style="font-weight:700;font-size:13px;"></span>
+      <span onclick="closeErrorModal()" style="cursor:pointer;font-size:16px;line-height:1;opacity:0.85;">✕</span>
+    </div>
+    <div id="error-modal-list" style="padding:14px 16px;overflow-y:auto;font-size:12px;color:#dc2626;"></div>
+    <div style="padding:10px 16px;border-top:1px solid #eee;display:flex;justify-content:flex-end;">
+      <button onclick="closeErrorModal()" style="background:#1F4E79;color:white;border:none;border-radius:4px;padding:5px 16px;font-size:12px;cursor:pointer;font-weight:600;">{% if lang == 'en' %}OK{% else %}확인{% endif %}</button>
+    </div>
+  </div>
+</div>
+
+<!-- 업로드 확인 팝업 (오류 팝업과 동일한 서식) -->
+<div id="confirm-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:10000;align-items:center;justify-content:center;">
+  <div style="background:white;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,0.3);width:90%;max-width:32rem;max-height:80vh;display:flex;flex-direction:column;overflow:hidden;">
+    <div style="background:#1F4E79;color:white;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;">
+      <span id="confirm-modal-title" style="font-weight:700;font-size:13px;"></span>
+      <span onclick="closeConfirmModal(false)" style="cursor:pointer;font-size:16px;line-height:1;opacity:0.85;">✕</span>
+    </div>
+    <div id="confirm-modal-message" style="padding:14px 16px;overflow-y:auto;font-size:12px;color:#374151;"></div>
+    <div style="padding:10px 16px;border-top:1px solid #eee;display:flex;justify-content:flex-end;gap:8px;">
+      <button onclick="closeConfirmModal(false)" style="background:white;color:#374151;border:1px solid #d1d5db;border-radius:4px;padding:5px 16px;font-size:12px;cursor:pointer;font-weight:600;">{% if lang == 'en' %}No{% else %}아니오{% endif %}</button>
+      <button onclick="closeConfirmModal(true)" style="background:#1F4E79;color:white;border:none;border-radius:4px;padding:5px 16px;font-size:12px;cursor:pointer;font-weight:600;">{% if lang == 'en' %}Yes{% else %}예{% endif %}</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const PERIOD_ID = {{ period.id }};
+  const COMPANY_ID = {{ company.id }};
+  const TAB = {{ tab|tojson }};
+  const LANG = {{ lang|tojson }};
+
+  window.navigateResolve = function () {
+    const y = document.getElementById('f-year').value;
+    const q = document.getElementById('f-quarter').value;
+    location = `/intercompany/resolve?year=${y}&quarter=${q}&company_id=${COMPANY_ID}&tab=${TAB}`;
+  };
+
+  /* ── 세부항목(원본 거래) 검색 — 두 테이블(내 데이터/상대방 데이터)을 동시에 필터링.
+     열별 필터(_applyAllColFilters)와 AND 조건으로 합쳐지도록 그 경로를 그대로 재사용한다. ── */
+  window.filterCompareDetail = function () {
+    _applyAllColFilters('detail_mine');
+    _applyAllColFilters('detail_theirs');
+  };
+
+  /* ── 유형/법인/거래상대방 다중선택 드롭다운(체크박스 + 전체선택) ── */
+  function _msItems(panel) {
+    return Array.from(panel.querySelectorAll('.ms-item'));
+  }
+
+  function _updateMsLabel(panel) {
+    const btn = panel.previousElementSibling;
+    const labelEl = btn.querySelector('.ms-label');
+    const items = _msItems(panel);
+    const checked = items.filter(c => c.checked);
+    if (checked.length === 0 || checked.length === items.length) {
+      labelEl.textContent = btn.dataset.allLabel;
+    } else if (checked.length <= 2) {
+      labelEl.textContent = checked.map(c => c.dataset.short || c.value).join(', ');
+    } else {
+      labelEl.textContent = checked.length + (LANG === 'en' ? ' selected' : '개 선택');
+    }
+    const master = panel.querySelector('.ms-all');
+    if (master) master.checked = items.length > 0 && checked.length === items.length;
+  }
+
+  window.toggleMsAll = function (masterCb) {
+    const panel = masterCb.closest('.ms-panel');
+    _msItems(panel).forEach(cb => { cb.checked = masterCb.checked; });
+    _updateMsLabel(panel);
+  };
+
+  window.toggleMsDropdown = function (btn) {
+    const panel = btn.nextElementSibling;
+    document.querySelectorAll('.ms-panel').forEach(p => { if (p !== panel) p.classList.add('hidden'); });
+    panel.classList.toggle('hidden');
+  };
+
+  document.querySelectorAll('.ms-panel').forEach(panel => {
+    panel.addEventListener('change', (e) => {
+      if (e.target.classList.contains('ms-item')) _updateMsLabel(panel);
+    });
+    panel.addEventListener('click', e => e.stopPropagation());
+    _updateMsLabel(panel);
+  });
+
+  document.addEventListener('click', function (e) {
+    document.querySelectorAll('.ms-dropdown').forEach(ms => {
+      if (!ms.contains(e.target)) {
+        const panel = ms.querySelector('.ms-panel');
+        if (panel) panel.classList.add('hidden');
+      }
+    });
+  });
+
+  window.toggleAll = function (cb) {
+    document.querySelectorAll('.row-check').forEach(el => { el.checked = cb.checked; });
+  };
+
+  /* ── 테이블 열 너비 드래그 조절 (여러 테이블 공용) ── */
+  (function () {
+    let resizing = null;
+
+    function wireColumnResize(tableId) {
+      const table = document.getElementById(tableId);
+      if (!table) return;
+      const colgroup = table.querySelector('colgroup');
+      table.querySelectorAll('.col-resize-handle').forEach(handle => {
+        handle.addEventListener('mousedown', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          const col = colgroup.querySelector(`col[data-col="${handle.dataset.col}"]`);
+          if (!col) return;
+          const startWidth = parseFloat(col.style.width) || handle.closest('th').getBoundingClientRect().width;
+          resizing = { col, startX: e.clientX, startWidth };
+          document.body.style.cursor = 'col-resize';
+          document.body.style.userSelect = 'none';
+        });
+      });
+    }
+
+    wireColumnResize('entries-table');
+    wireColumnResize('compare-table');
+
+    document.addEventListener('mousemove', function (e) {
+      if (!resizing) return;
+      const newWidth = Math.max(40, resizing.startWidth + (e.clientX - resizing.startX));
+      resizing.col.style.width = newWidth + 'px';
+    });
+
+    document.addEventListener('mouseup', function () {
+      if (!resizing) return;
+      resizing = null;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    });
+  })();
+
+  /* ── Excel 스타일 정렬/필터 팝업 (여러 테이블 공용 — entries/compare 등 tableId로 상태 구분) ── */
+  const _TABLE_META = {
+    entries: { tbody: 'entries-body', emptyRowId: 'empty-row' },
+    compare: { tbody: 'compare-body', emptyRowId: 'compare-empty-row' },
+    detail_mine: { tbody: 'compare-detail-mine-body', emptyRowId: 'compare-detail-mine-empty' },
+    detail_theirs: { tbody: 'compare-detail-theirs-body', emptyRowId: 'compare-detail-theirs-empty' },
+  };
+  // 세부항목 테이블은 상단 자유검색(compareDetailSearch)과 열별 필터가 공존해야 하므로,
+  // 열 필터를 적용할 때 검색어 조건도 함께 AND로 걸어준다.
+  const _EXTRA_SEARCH_BOX = { detail_mine: 'compareDetailSearch', detail_theirs: 'compareDetailSearch' };
+
+  function _extraSearchMatches(row, tableId) {
+    const boxId = _EXTRA_SEARCH_BOX[tableId];
+    if (!boxId) return true;
+    const el = document.getElementById(boxId);
+    const term = el ? el.value.trim().toLowerCase() : '';
+    if (!term) return true;
+    return (row.tr.dataset.search || '').includes(term);
+  }
+  const _colFiltersByTable = {};   // tableId -> { col(int): Set(허용값) | null(전체) }
+  const _rowCacheByTable = {};     // tableId -> [{tr, cells}]
+  let _cfTable = null;
+  let _cfCol = null;
+  let _cfType = 'text';
+  let _cfAllValues = [];
+  let _cfPrevState = null;
+
+  function _buildRowCache(tableId) {
+    const meta = _TABLE_META[tableId];
+    const tbody = document.getElementById(meta.tbody);
+    const rows = tbody ? Array.from(tbody.querySelectorAll('tr')).filter(r => r.id !== meta.emptyRowId) : [];
+    _rowCacheByTable[tableId] = rows.map(tr => ({
+      tr,
+      cells: Array.from(tr.children).map(td => td.textContent.trim()),
+    }));
+  }
+
+  function _collectDistinct(tableId, col) {
+    if (!_rowCacheByTable[tableId]) _buildRowCache(tableId);
+    const seen = new Set();
+    const result = [];
+    for (const row of _rowCacheByTable[tableId]) {
+      const v = row.cells[col] || '';
+      if (!seen.has(v)) { seen.add(v); result.push(v); }
+    }
+    return result.sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
+  }
+
+  window.openColFilter = function (tableId, col, type, triggerEl) {
+    _cfTable = tableId;
+    _cfCol = col;
+    _cfType = type;
+    const popup = document.getElementById('col-filter-popup');
+
+    const tableFilters = _colFiltersByTable[tableId] || {};
+    _cfPrevState = tableFilters[col] ? new Set(tableFilters[col]) : null;
+    _cfAllValues = _collectDistinct(tableId, col);
+
+    document.getElementById('cf-search').value = '';
+    _renderColFilterList(_cfAllValues);
+
+    const rect = triggerEl.getBoundingClientRect();
+    popup.style.visibility = 'hidden';
+    popup.style.display = 'block';
+    const pw = popup.offsetWidth || 220;
+    const ph = popup.offsetHeight || 300;
+    let left = rect.left;
+    let top = rect.bottom + 2;
+    if (left + pw > window.innerWidth - 10) left = window.innerWidth - pw - 10;
+    if (top + ph > window.innerHeight - 10) top = rect.top - ph - 2;
+    popup.style.left = left + 'px';
+    popup.style.top = top + 'px';
+    popup.style.visibility = 'visible';
+
+    setTimeout(() => { document.addEventListener('click', _cfOutsideClick); }, 100);
+  };
+
+  function _cfOutsideClick(e) {
+    const popup = document.getElementById('col-filter-popup');
+    if (!popup.contains(e.target) && !e.target.classList.contains('col-flt-arrow')) {
+      window.colFilterClose();
+    }
+  }
+
+  function _renderColFilterList(values) {
+    const list = document.getElementById('cf-list');
+    const tableFilters = _colFiltersByTable[_cfTable] || {};
+    const active = tableFilters[_cfCol] || null;
+    const searchVal = (document.getElementById('cf-search').value || '').toLowerCase();
+    list.innerHTML = '';
+    let allChecked = true;
+
+    values.forEach(val => {
+      if (searchVal && !String(val).toLowerCase().includes(searchVal)) return;
+      const isChecked = active === null || active.has(val);
+      if (!isChecked) allChecked = false;
+
+      const label = document.createElement('label');
+      label.style.cssText = 'display:flex;align-items:center;gap:5px;cursor:pointer;padding:2px 0;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = val;
+      cb.checked = isChecked;
+      cb.style.flexShrink = '0';
+      cb.addEventListener('change', _cfUpdateSelectAll);
+      const span = document.createElement('span');
+      span.textContent = val || (LANG === 'en' ? '(Blanks)' : '(값 없음)');
+      span.style.overflow = 'hidden';
+      span.style.textOverflow = 'ellipsis';
+      label.appendChild(cb);
+      label.appendChild(span);
+      list.appendChild(label);
+    });
+
+    document.getElementById('cf-all').checked = allChecked;
+  }
+
+  function _cfUpdateSelectAll() {
+    const checks = document.querySelectorAll('#cf-list input[type=checkbox]');
+    document.getElementById('cf-all').checked = Array.from(checks).every(c => c.checked);
+  }
+
+  window.colFilterSearchChanged = function () {
+    _renderColFilterList(_cfAllValues);
+  };
+
+  window.colFilterToggleAll = function (checked) {
+    document.querySelectorAll('#cf-list input[type=checkbox]').forEach(cb => { cb.checked = checked; });
+  };
+
+  window.colFilterSort = function (dir) {
+    if (!_rowCacheByTable[_cfTable]) _buildRowCache(_cfTable);
+    const rowCache = _rowCacheByTable[_cfTable];
+    const tbody = document.getElementById(_TABLE_META[_cfTable].tbody);
+    if (!tbody || !rowCache.length) { window.colFilterClose(); return; }
+    const col = _cfCol;
+    const type = _cfType;
+    rowCache.sort((a, b) => {
+      const av = a.cells[col] || '';
+      const bv = b.cells[col] || '';
+      if (type === 'num') {
+        return ((parseFloat(av.replace(/,/g, '')) || 0) - (parseFloat(bv.replace(/,/g, '')) || 0)) * dir;
+      }
+      return av.localeCompare(bv, undefined, { numeric: true }) * dir;
+    });
+    rowCache.forEach(r => tbody.appendChild(r.tr));
+    window.colFilterClose();
+  };
+
+  window.colFilterApply = function () {
+    const checks = document.querySelectorAll('#cf-list input[type=checkbox]');
+    const selected = new Set();
+    checks.forEach(cb => { if (cb.checked) selected.add(cb.value); });
+
+    const searchVal = document.getElementById('cf-search').value || '';
+    const visibleVals = _cfAllValues.filter(v => !searchVal || String(v).toLowerCase().includes(searchVal.toLowerCase()));
+    if (!_colFiltersByTable[_cfTable]) _colFiltersByTable[_cfTable] = {};
+    _colFiltersByTable[_cfTable][_cfCol] = (selected.size === visibleVals.length && !searchVal) ? null : selected;
+
+    _applyAllColFilters(_cfTable);
+    window.colFilterClose();
+    _updateColFilterIndicators(_cfTable);
+  };
+
+  window.colFilterCancel = function () {
+    if (!_colFiltersByTable[_cfTable]) _colFiltersByTable[_cfTable] = {};
+    _colFiltersByTable[_cfTable][_cfCol] = _cfPrevState;
+    window.colFilterClose();
+  };
+
+  window.colFilterClose = function () {
+    document.getElementById('col-filter-popup').style.display = 'none';
+    document.removeEventListener('click', _cfOutsideClick);
+  };
+
+  function _applyAllColFilters(tableId) {
+    if (!_rowCacheByTable[tableId]) _buildRowCache(tableId);
+    const tableFilters = _colFiltersByTable[tableId] || {};
+    _rowCacheByTable[tableId].forEach(row => {
+      const matchCols = Object.keys(tableFilters).every(col => {
+        const active = tableFilters[col];
+        if (active === null || active === undefined) return true;
+        return active.has(row.cells[col] || '');
+      });
+      row.tr.style.display = (matchCols && _extraSearchMatches(row, tableId)) ? '' : 'none';
+    });
+  }
+
+  function _updateColFilterIndicators(tableId) {
+    const tableFilters = _colFiltersByTable[tableId] || {};
+    document.querySelectorAll(`.col-flt-arrow[data-table="${tableId}"]`).forEach(el => {
+      const col = parseInt(el.dataset.col, 10);
+      const active = tableFilters[col];
+      el.style.color = active !== null && active !== undefined ? '#fbbf24' : '';
+    });
+  }
+
+  window.toggleAddRow = function () {
+    const el = document.getElementById('add-row-form');
+    if (el) el.classList.toggle('hidden');
+  };
+
+  function showStatus(msg, isErr) {
+    const el = document.getElementById('upload-status');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.color = isErr ? '#dc2626' : '#16a34a';
+  }
+
+  window.showErrorModal = function (title, errors) {
+    document.getElementById('error-modal-title').textContent = title;
+    const list = document.getElementById('error-modal-list');
+    list.innerHTML = '';
+    errors.forEach(msg => {
+      const isHeader = /^\[.*\]$/.test(msg);
+      const line = document.createElement('div');
+      if (isHeader) {
+        line.style.cssText = 'padding:8px 0 4px;font-weight:700;color:#1F4E79;border-bottom:1px solid #d1d5db;';
+      } else {
+        line.style.cssText = 'padding:3px 0 3px 8px;border-bottom:1px solid #f3f4f6;color:#dc2626;';
+      }
+      line.textContent = msg;
+      list.appendChild(line);
+    });
+    document.getElementById('error-modal').style.display = 'flex';
+  };
+
+  window.closeErrorModal = function () {
+    document.getElementById('error-modal').style.display = 'none';
+  };
+
+  let _confirmResolve = null;
+  window.showConfirmModal = function (title, message) {
+    document.getElementById('confirm-modal-title').textContent = title;
+    document.getElementById('confirm-modal-message').textContent = message;
+    document.getElementById('confirm-modal').style.display = 'flex';
+    return new Promise(resolve => { _confirmResolve = resolve; });
+  };
+
+  window.closeConfirmModal = function (result) {
+    document.getElementById('confirm-modal').style.display = 'none';
+    if (_confirmResolve) { _confirmResolve(result); _confirmResolve = null; }
+  };
+
+  window.submitAddRow = async function () {
+    const accountCode = document.getElementById('add-account-code').value;
+    const counterpartyId = document.getElementById('add-counterparty').value;
+    const txnDate = document.getElementById('add-txn-date').value;
+    const currency = document.getElementById('add-currency').value;
+    const amount = document.getElementById('add-amount').value.replace(/,/g, '');
+    const description = document.getElementById('add-description').value;
+    if (!accountCode || !counterpartyId || !amount) { showStatus(LANG === 'en' ? 'Fill all required fields.' : '필수 항목을 입력하세요.', true); return; }
+
+    const form = new FormData();
+    form.append('account_code', accountCode);
+    form.append('counterparty_id', counterpartyId);
+    form.append('txn_date', txnDate);
+    form.append('currency', currency);
+    form.append('amount', amount);
+    form.append('description', description);
+    form.append('scope', TAB === 'upload_goods' ? 'goods' : 'others');
+    form.append('csrf_token', getCsrfToken());
+    const resp = await fetch(`/intercompany/${PERIOD_ID}/${COMPANY_ID}/entries`, { method: 'POST', body: form });
+    if (resp.ok) {
+      location.reload();
+    } else {
+      const data = await resp.json().catch(() => ({}));
+      showStatus(data.error || (LANG === 'en' ? 'Save failed.' : '저장 실패'), true);
+    }
+  };
+
+  window.deleteSelected = async function () {
+    const ids = Array.from(document.querySelectorAll('.row-check:checked')).map(el => el.value);
+    if (!ids.length) { showStatus(LANG === 'en' ? 'Select rows to delete.' : '삭제할 행을 선택하세요.', true); return; }
+    if (!confirm(LANG === 'en' ? `Delete ${ids.length} row(s)?` : `${ids.length}건을 삭제하시겠습니까?`)) return;
+    for (const id of ids) {
+      const form = new FormData();
+      form.append('csrf_token', getCsrfToken());
+      await fetch(`/intercompany/${PERIOD_ID}/${COMPANY_ID}/entries/${id}/delete`, { method: 'POST', body: form });
+    }
+    location.reload();
+  };
+
+  window.handleFileUpload = async function (input) {
+    const file = input.files[0];
+    if (!file) return;
+
+    showStatus(LANG === 'en' ? 'Validating…' : '검증 중…', false);
+    try {
+      // 1) 검증만 먼저 수행(dry_run) — DB에는 아무것도 반영하지 않는다.
+      const validateForm = new FormData();
+      validateForm.append('file', file);
+      validateForm.append('dry_run', 'true');
+      validateForm.append('csrf_token', getCsrfToken());
+      const validateResp = await fetch(`/intercompany/${PERIOD_ID}/${COMPANY_ID}/upload`, { method: 'POST', body: validateForm });
+      const validateData = await validateResp.json().catch(() => ({}));
+
+      if (!validateResp.ok || !validateData.ok) {
+        const serverErrors = validateData.errors || [LANG === 'en' ? 'Upload failed.' : '업로드 실패'];
+        showErrorModal(LANG === 'en' ? 'Upload blocked — fix the following errors' : '업로드 불가 — 다음 오류를 수정하세요', serverErrors);
+        showStatus('', false);
+        input.value = '';
+        return;
+      }
+      showStatus('', false);
+
+      // 2) 오류 없음 — 업로드 여부 확인
+      const total = Object.values(validateData.counts || {}).reduce((a, b) => a + b, 0);
+      const confirmMsg = LANG === 'en'
+        ? `No errors found. Upload ${total} row(s)?`
+        : `오류 사항이 없습니다. ${total}건을 업로드하시겠습니까?`;
+      const proceed = await showConfirmModal(LANG === 'en' ? 'Confirm Upload' : '업로드 확인', confirmMsg);
+      if (!proceed) { input.value = ''; return; }
+
+      // 3) 실제 저장
+      showStatus(LANG === 'en' ? 'Uploading…' : '업로드 중…', false);
+      const uploadForm = new FormData();
+      uploadForm.append('file', file);
+      uploadForm.append('csrf_token', getCsrfToken());
+      const resp = await fetch(`/intercompany/${PERIOD_ID}/${COMPANY_ID}/upload`, { method: 'POST', body: uploadForm });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.ok) {
+        const savedTotal = Object.values(data.counts || {}).reduce((a, b) => a + b, 0);
+        alert(LANG === 'en' ? `Upload complete — ${savedTotal} rows.` : `업로드 완료 — ${savedTotal}건.`);
+        location.reload();
+      } else {
+        const serverErrors = data.errors || [LANG === 'en' ? 'Upload failed.' : '업로드 실패'];
+        showErrorModal(LANG === 'en' ? 'Upload blocked — fix the following errors' : '업로드 불가 — 다음 오류를 수정하세요', serverErrors);
+        showStatus('', false);
+      }
+    } catch (err) {
+      showErrorModal(LANG === 'en' ? 'Error' : '오류', [LANG === 'en' ? 'Network error during upload.' : '업로드 중 네트워크 오류가 발생했습니다.']);
+    }
+    input.value = '';
+  };
+})();
+</script>
+{% endblock %}

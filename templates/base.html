@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}{% if request.cookies.get('lang', 'ko') == 'en' %}ATOMY Intercompany Reconciliation{% else %}내부거래 대사{% endif %}{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12" defer></script>
+  <style>
+    /* 숫자 컬럼 우측 정렬 */
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    /* 숫자 컬럼 가운데 정렬(자릿수는 그대로 정렬되도록 tabular-nums 유지) */
+    .num-center { text-align: center; font-variant-numeric: tabular-nums; }
+    /* 차이 행 색상 */
+    .row-diff-unexplained { background-color: #ffd7d7; }
+    .row-diff-explained   { background-color: #fff9cc; }
+    .row-total            { background-color: #d6e4f0; font-weight: 600; }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-800 text-sm">
+
+  <!-- 내비게이션 -->
+  <nav class="bg-blue-900 text-white px-6 py-3 flex items-center justify-between shadow-md">
+    {% set lang = request.cookies.get('lang', 'ko') %}
+    <div class="flex items-center gap-6">
+      <a href="/dashboard" class="flex items-center gap-2.5 shrink-0">
+        <img src="/static/img/atomy-logo-white.png" alt="ATOMY" class="h-7 w-auto" />
+        <span class="font-bold text-base tracking-wide whitespace-nowrap">{% if lang == 'en' %}ATOMY Intercompany Reconciliation{% else %}내부거래 대사{% endif %}</span>
+      </a>
+      {% if current_user %}
+        {% set path = request.url.path %}
+        <a href="/dashboard" class="px-3 py-1.5 rounded-lg transition-colors {% if path.startswith('/dashboard') or path.startswith('/intercompany') %}bg-blue-700 text-white{% else %}hover:text-blue-200{% endif %}">{% if lang == 'en' %}Dashboard{% else %}대시보드{% endif %}</a>
+        {% if current_user.role == 'admin' %}
+          <a href="/admin/users" class="px-3 py-1.5 rounded-lg transition-colors {% if path.startswith('/admin/users') %}bg-blue-700 text-white{% else %}hover:text-blue-200{% endif %}">{% if lang == 'en' %}Users{% else %}사용자 관리{% endif %}</a>
+          <a href="/admin/companies" class="px-3 py-1.5 rounded-lg transition-colors {% if path.startswith('/admin/companies') %}bg-blue-700 text-white{% else %}hover:text-blue-200{% endif %}">{% if lang == 'en' %}Companies{% else %}법인 관리{% endif %}</a>
+          <a href="/admin/periods" class="px-3 py-1.5 rounded-lg transition-colors {% if path.startswith('/admin/periods') %}bg-blue-700 text-white{% else %}hover:text-blue-200{% endif %}">{% if lang == 'en' %}Periods{% else %}마감 기간 관리{% endif %}</a>
+          <a href="/admin/coa" class="px-3 py-1.5 rounded-lg transition-colors {% if path.startswith('/admin/coa') %}bg-blue-700 text-white{% else %}hover:text-blue-200{% endif %}">{% if lang == 'en' %}CoA Management{% else %}CoA 관리{% endif %}</a>
+        {% endif %}
+      {% endif %}
+    </div>
+    {% if current_user %}
+      <div class="flex items-center gap-4 text-sm">
+        <span class="text-blue-200">{{ current_user.name }}
+          {% if current_user.role == 'admin' %}<span class="ml-1 bg-yellow-400 text-gray-900 text-xs px-1 rounded">{% if lang == 'en' %}Admin{% else %}관리자{% endif %}</span>{% endif %}
+        </span>
+        <!-- 언어 전환 -->
+        <div class="flex items-center gap-1 bg-blue-800 rounded px-1 py-0.5">
+          <a href="/set-lang/ko"
+             class="px-2 py-0.5 rounded text-xs font-bold transition-colors
+               {% if lang != 'en' %}bg-white text-blue-900{% else %}text-blue-300 hover:text-white{% endif %}">
+            KR
+          </a>
+          <a href="/set-lang/en"
+             class="px-2 py-0.5 rounded text-xs font-bold transition-colors
+               {% if lang == 'en' %}bg-white text-blue-900{% else %}text-blue-300 hover:text-white{% endif %}">
+            EN
+          </a>
+        </div>
+        <form action="/logout" method="post">
+          <button class="bg-blue-700 hover:bg-blue-600 px-3 py-1 rounded text-xs">
+            {% if lang == 'en' %}Logout{% else %}로그아웃{% endif %}
+          </button>
+        </form>
+      </div>
+    {% endif %}
+  </nav>
+
+  <!-- 메인 콘텐츠 -->
+  <main id="main-container" class="{% block main_class %}max-w-screen-2xl mx-auto{% endblock %} px-4 py-4">
+    {% block content %}{% endblock %}
+  </main>
+
+
+<script>
+/* CSRF 토큰 — 서버가 발급한 csrf_token_js 쿠키(JS 읽기 가능)에서 원본 토큰을 꺼내
+   모든 POST 폼 제출 시 자동으로 hidden 필드로 채워 넣는다. AJAX(fetch)는 각 호출부에서
+   window.getCsrfToken()으로 직접 읽어 body에 담아야 한다. */
+function getCsrfToken() {
+  var m = document.cookie.match(/(?:^|; )csrf_token_js=([^;]*)/);
+  return m ? decodeURIComponent(m[1]) : '';
+}
+window.getCsrfToken = getCsrfToken;
+
+document.addEventListener('submit', function (e) {
+  var form = e.target;
+  if (!(form instanceof HTMLFormElement)) return;
+  if ((form.getAttribute('method') || 'get').toLowerCase() !== 'post') return;
+  if (form.querySelector('input[name="csrf_token"]')) return;
+  var input = document.createElement('input');
+  input.type = 'hidden';
+  input.name = 'csrf_token';
+  input.value = getCsrfToken();
+  form.appendChild(input);
+}, true);
+</script>
+
+<script>
+/* 서버 연결 감시 — 끊기면 배너 표시, 복구되면 자동 새로고침 */
+(function () {
+  var offline = false;
+  var banner = null;
+  var lang = {{ lang | tojson }};
+  var offlineMsg = lang === 'en'
+    ? '⚠  Connection to the server was lost. Reconnecting...'
+    : '⚠  서버 연결이 일시적으로 끊겼습니다. 자동으로 재연결 중...';
+
+  function showBanner() {
+    if (banner) return;
+    banner = document.createElement('div');
+    banner.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#dc2626;color:#fff;text-align:center;padding:7px 12px;font-size:12px;font-weight:600;z-index:9999;letter-spacing:.02em;';
+    banner.textContent = offlineMsg;
+    document.body.appendChild(banner);
+  }
+
+  function hideBanner() {
+    if (banner) { banner.remove(); banner = null; }
+  }
+
+  async function heartbeat() {
+    try {
+      var r = await fetch('/ping', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+      if (r.ok) {
+        if (offline) { offline = false; window.location.reload(); }
+        else hideBanner();
+      }
+    } catch (_) {
+      if (!offline) { offline = true; showBanner(); }
+    }
+  }
+
+  setInterval(heartbeat, 15000);
+})();
+</script>
+</body>
+</html>

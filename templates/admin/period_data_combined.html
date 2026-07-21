@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}{{ period.label }} — 통합 데이터 조회{% endblock %}
+
+{% block content %}
+<style>
+  /* 틀 고정 — 좌측 2열 sticky */
+  .col-code {
+    position: sticky;
+    left: 0;
+    z-index: 20;
+    background: inherit;
+    min-width: 88px;
+    max-width: 88px;
+    width: 88px;
+  }
+  .col-name {
+    position: sticky;
+    left: 88px;
+    z-index: 20;
+    background: inherit;
+    min-width: 200px;
+    max-width: 200px;
+    width: 200px;
+  }
+  /* 틀 고정 — 상단 2행 sticky */
+  .hdr1 th {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: #1F4E79;
+    color: white;
+    white-space: nowrap;
+  }
+  .hdr2 th {
+    position: sticky;
+    top: 28px;
+    z-index: 30;
+    background: #2E6099;
+    color: white;
+    white-space: nowrap;
+  }
+  /* 모서리 셀 — 상하좌우 동시 sticky */
+  .hdr1 .col-code,
+  .hdr1 .col-name,
+  .hdr2 .col-code,
+  .hdr2 .col-name {
+    z-index: 40;
+  }
+  .hdr1 .col-code { background: #1F4E79; }
+  .hdr1 .col-name { background: #1F4E79; }
+  .hdr2 .col-code { background: #2E6099; }
+  .hdr2 .col-name { background: #2E6099; }
+
+  /* 데이터 행 레벨별 배경 — sticky 셀에도 명시적 배경 필요 */
+  .lv1 { background: #D6E4F0; font-weight: 700; color: #1F4E79; }
+  .lv2 { background: #E8F2FB; font-weight: 600; color: #1e3a5f; }
+  .lv3 { background: #EEF6FF; font-weight: 600; color: #374151; }
+  .lv4 { background: #F5FBFF; font-weight: 500; color: #374151; }
+  .lv5 { background: #ffffff; font-weight: 400; color: #374151; }
+  .is-total { font-style: italic; }
+
+  /* sticky 데이터 셀에 배경 명시 (inherit은 overflow:auto 컨텍스트에서 투명으로 보일 수 있음) */
+  .lv1 .col-code, .lv1 .col-name { background: #D6E4F0; }
+  .lv2 .col-code, .lv2 .col-name { background: #E8F2FB; }
+  .lv3 .col-code, .lv3 .col-name { background: #EEF6FF; }
+  .lv4 .col-code, .lv4 .col-name { background: #F5FBFF; }
+  .lv5 .col-code, .lv5 .col-name { background: #ffffff; }
+
+  .amt-cell { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .amt-none { color: #d1d5db; }
+  .amt-neg  { color: #dc2626; }
+</style>
+
+<!-- 헤더 -->
+<div class="flex items-center justify-between mb-3">
+  <div>
+    <a href="/admin/periods/{{ period.id }}/data"
+       class="text-gray-400 hover:text-gray-600 text-xs">← 법인별 목록</a>
+    <h2 class="text-lg font-bold text-blue-900 mt-1">
+      {{ period.label }}
+      <span class="font-normal text-sm text-gray-500 ml-2">— 통합 조회 ({{ companies|length }}개 법인)</span>
+    </h2>
+  </div>
+  <span class="text-xs text-gray-400">기준일: {{ period.end_date.strftime('%Y-%m-%d') }} · 계정 {{ rows|length }}개</span>
+</div>
+
+<!-- 테이블 컨테이너 — 스크롤 박스 -->
+<div id="comb-wrap" style="overflow:auto; border:1px solid #e5e7eb; border-radius:8px;">
+  <table id="comb-tbl" class="text-xs border-collapse"
+         style="table-layout:fixed; min-width:max-content; border-spacing:0;">
+    <thead>
+      <!-- 행1: 계정코드 | 계정명 | 법인코드들 -->
+      <tr class="hdr1">
+        <th class="col-code px-2 py-1.5 text-left border-b border-blue-700 border-r border-blue-700">
+          계정코드
+        </th>
+        <th class="col-name px-2 py-1.5 text-left border-b border-blue-700 border-r border-blue-700">
+          계정명
+        </th>
+        {% for c in companies %}
+        <th class="px-2 py-1.5 text-center border-b border-blue-700 border-r border-blue-700"
+            style="min-width:120px; max-width:120px;">
+          {{ c.code }}
+        </th>
+        {% endfor %}
+      </tr>
+      <!-- 행2: (비워둠) | (비워둠) | 기준일들 -->
+      <tr class="hdr2">
+        <th class="col-code px-2 py-1 text-left border-b border-blue-600 border-r border-blue-600"
+            style="font-size:10px; font-weight:400; color:#bfdbfe;">기준코드</th>
+        <th class="col-name px-2 py-1 text-left border-b border-blue-600 border-r border-blue-600"
+            style="font-size:10px; font-weight:400; color:#bfdbfe;">한글계정명</th>
+        {% for c in companies %}
+        <th class="px-2 py-1 text-center border-b border-blue-600 border-r border-blue-600"
+            style="font-size:10px; font-weight:400; color:#bfdbfe; min-width:120px;">
+          {{ period.end_date.strftime('%Y-%m-%d') }}
+        </th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      {# 행 CSS 클래스 결정 #}
+      {% if row.level == 1 %}{% set lv_cls = 'lv1' %}
+      {% elif row.level == 2 %}{% set lv_cls = 'lv2' %}
+      {% elif row.level == 3 %}{% set lv_cls = 'lv3' %}
+      {% elif row.level == 4 %}{% set lv_cls = 'lv4' %}
+      {% else %}{% set lv_cls = 'lv5' %}
+      {% endif %}
+      <tr class="{{ lv_cls }}{% if row.is_total %} is-total{% endif %}"
+          style="border-bottom:1px solid rgba(0,0,0,0.06);">
+        <td class="col-code px-2 py-1 border-r border-gray-200 font-mono"
+            style="font-size:10px; overflow:hidden; text-overflow:ellipsis;"
+            title="{{ row.code }}">{{ row.code }}</td>
+        <td class="col-name px-2 py-1 border-r border-gray-200"
+            style="overflow:hidden; white-space:nowrap; text-overflow:ellipsis;"
+            title="{{ row.name_ko }}">{{ row.name_ko }}</td>
+        {% for amt in row.amounts %}
+        <td class="amt-cell px-2 py-1 border-r border-gray-100"
+            {% if amt and amt.startswith('-') %}style="color:#dc2626;"{% elif not amt %}class="amt-none"{% endif %}>
+          {% if amt is none %}<span class="amt-none">-</span>{% else %}{{ amt }}{% endif %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="{{ 2 + companies|length }}"
+            class="px-4 py-8 text-center text-gray-400">
+          데이터 없음
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<script>
+(function () {
+  const wrap = document.getElementById('comb-wrap');
+  if (!wrap) return;
+  function fit() {
+    const top = Math.max(0, wrap.getBoundingClientRect().top);
+    wrap.style.maxHeight = Math.max(300, Math.floor(window.innerHeight - top - 8)) + 'px';
+  }
+  fit();
+  window.addEventListener('resize', fit);
+  window.addEventListener('scroll', fit, { passive: true });
+})();
+</script>
+{% endblock %}

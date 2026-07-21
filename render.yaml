@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: ic-recon-app
+    env: python
+    region: singapore   # 한국에서 가장 가까운 리전
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: ENVIRONMENT
+        value: production   # 인증 쿠키(access_token)에 Secure 플래그 적용 (HTTPS 배포)
+      - key: SECRET_KEY
+        generateValue: true   # Render가 자동 생성
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ic-recon-db
+          property: connectionString
+      - key: ADMIN_EMAIL
+        sync: false   # Blueprint 생성 화면에서 직접 입력
+      - key: ADMIN_PASSWORD
+        sync: false   # Blueprint 생성 화면에서 직접 입력 (기본값 방치 방지)
+      - key: ADMIN_NAME
+        value: 관리자
+
+databases:
+  - name: ic-recon-db
+    databaseName: ic_recon
+    plan: free
+    region: singapore
