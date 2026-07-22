@@ -198,21 +198,21 @@
   <div class="p-4">
     <div class="bg-white rounded-xl border shadow-sm" style="overflow:auto;max-height:calc(100vh - 300px);">
     {% set entry_columns = [
-      (1, 'num', 'center', 'Year', 64),
-      (2, 'num', 'center', 'Quarter', 72),
-      (3, 'text', 'center', 'Type', 90),
-      (4, 'text', 'center', ('Company' if lang == 'en' else '법인'), 90),
-      (5, 'text', 'center', ('CounterParty' if lang == 'en' else '거래상대방'), 140),
+      (1, 'num', 'center', 'Year', 50),
+      (2, 'num', 'center', 'Quarter', 78),
+      (3, 'text', 'center', 'Type', 110),
+      (4, 'text', 'center', ('Company' if lang == 'en' else '법인'), 80),
+      (5, 'text', 'center', ('CounterParty' if lang == 'en' else '거래상대방'), 128),
       (6, 'text', 'center', ('Transaction Date' if lang == 'en' else '거래일자'), 110),
       (7, 'text', 'center', 'Acct. Code', 100),
-      (8, 'text', 'center', 'Acct. Name', 170),
+      (8, 'text', 'center', 'Acct. Name', 220),
       (9, 'text', 'center', 'Currency', 80),
       (10, 'num', 'right', 'Amount', 110),
-      (11, 'text', 'center', 'Memo', 160),
+      (11, 'text', 'center', 'Memo', 200),
       (12, 'text', 'center', 'Operator', 90),
-      (13, 'text', 'center', 'Operated', 130),
+      (13, 'text', 'center', 'Operated', 100),
     ] %}
-    <table class="w-full text-xs border-collapse table-fixed" id="entries-table" style="min-width:1550px;">
+    <table class="w-full text-xs border-collapse table-fixed" id="entries-table" style="min-width:1500px;">
       <colgroup>
         <col style="width:36px;">
         {% for col, dtype, align, label, width in entry_columns %}
