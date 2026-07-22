@@ -320,6 +320,9 @@ async def upload_workbook(
     if not period:
         raise HTTPException(404)
     _check_writable(period, user)
+    company = db.get(Company, company_id)
+    if not company:
+        raise HTTPException(404)
 
     if not file.filename.endswith((".xlsx", ".xlsm")):
         return JSONResponse({"ok": False, "errors": [".xlsx 또는 .xlsm 파일만 업로드 가능합니다."]}, status_code=400)
@@ -337,7 +340,7 @@ async def upload_workbook(
     try:
         parsed, errors = parse_upload_workbook(
             content, coa_type_by_code, type_scope_map, valid_entities, set(CURRENCIES), period.year,
-            coa_name_by_code,
+            coa_name_by_code, company.code,
         )
     except Exception as e:
         return JSONResponse({"ok": False, "errors": [f"파일을 읽을 수 없습니다: {e}"]}, status_code=400)

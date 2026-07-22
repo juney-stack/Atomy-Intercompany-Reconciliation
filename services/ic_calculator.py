@@ -5,19 +5,24 @@
 통화가 다르면 애초에 별개 행으로 취급하고 환산은 하지 않는다 — 정상적인 내부거래는 양사가 같은
 거래통화로 기표하므로, 통화 자체가 다르면 그건 대사 대상이 아니라 별도 확인이 필요한 항목이다.
 
-3단계 대사:
+4단계 대사:
   1차 — `IntercompanyMapping`(관리자가 등록한 계정 짝, 예: 41101020↔51101010)으로 정밀 비교.
   2차 — 1차가 불일치(또는 매핑 자체가 없음)할 때만, 계정을 성격군(coa_type, 예: 채권성=AR)으로
         묶어 총액을 비교. 같은 거래를 양사가 다른 계정과목으로 인식한 분류 차이를 잡아낸다.
   3차 — 2차도 불일치할 때만, coa_type을 다시 더 큰 성격군(GROUP_OF_TYPE, 예: 채권=AR+기타채권,
         채무=AP+기타채무, 수익=매출+수익, 비용=매입+비용)으로 묶어 총액을 비교한다. 한쪽은
         AR로, 상대는 기타채무로 잡는 등 계정과목 자체가 다르게 분류된 경우까지 분류 차이로 인정.
+  4차 — 3차도 불일치할 때만, coa_type/성격군 구분을 아예 무시하고 상대법인·통화 기준
+        전체 거래 총액을 비교한다. 예: 한쪽은 COGS 하나로 전액 기표하고, 상대는 그 금액을
+        서비스매출+잡이익 등 성격군이 서로 다른 여러 계정에 나눠 인식해도, 두 회사 사이의
+        전체 총액만 맞으면 실제 차이가 아니라 분류 차이로 인정한다.
 
 결과 상태(뭉뚱그리지 않고 원인별로 구분):
   - EXACT_MATCH   : 1차 계정 매핑 단계에서 이미 일치
   - BUCKET_MATCH  : 성격군(coa_type) 총액은 일치하나 개별 계정 분류가 다름 (정보성 — 조치 불필요)
   - GROUP_MATCH   : coa_type은 다르지만 더 큰 성격군(채권/채무/수익/비용) 총액은 일치 (정보성 — 조치 불필요)
-  - MISMATCH      : 성격군 총액 단계에서도 안 맞는 실제 차이 — 조사 필요
+  - TOTAL_MATCH   : 성격군 구분과 무관하게 상대법인·통화 기준 전체 총액은 일치 (정보성 — 조치 불필요)
+  - MISMATCH      : 전체 총액 단계에서도 안 맞는 실제 차이 — 조사 필요
   - NO_DATA       : 상대법인이 이 기간에 나를 상대로 아무것도 입력하지 않음 —
                     내 쪽 합계가 우연히 0이어도 "일치"로 오판하지 않도록 별도 상태로 분리
 
@@ -83,6 +88,15 @@ def _group_total(agg: dict, cp_id: int, group: str, currency: str, type_map: dic
     total = 0.0
     for (aid, code, cur), amt in agg.items():
         if aid == cp_id and cur == currency and GROUP_OF_TYPE.get(type_map.get(code)) == group:
+            total += amt
+    return total
+
+
+def _counterparty_total(agg: dict, cp_id: int, currency: str) -> float:
+    """coa_type/성격군 구분과 무관하게 상대법인·통화 기준 전체 거래 총액을 합산(4차 대사용)."""
+    total = 0.0
+    for (aid, code, cur), amt in agg.items():
+        if aid == cp_id and cur == currency:
             total += amt
     return total
 
@@ -162,6 +176,14 @@ def calculate_compare(period_id: int, company_id: int, db: Session, lang: str = 
         group_variance = my_group_total - their_group_total
         group_match = abs(group_variance) < _EPS
 
+        # 4차 — coa_type/성격군 구분을 아예 무시하고 상대법인·통화 기준 전체 거래 총액을 비교한다.
+        # 예: 한쪽은 COGS 하나로 전액 기표, 상대는 그 금액을 서비스매출+잡이익 등 서로 다른
+        # 성격군의 여러 계정에 나눠 인식해도, 두 회사 사이의 전체 총액만 맞으면 실제 차이가 아니다.
+        my_total = _counterparty_total(my_agg, cp_id, currency)
+        their_total = _counterparty_total(their_agg, cp_id, currency)
+        total_variance = my_total - their_total
+        total_match = abs(total_variance) < _EPS
+
         if cp_id not in reported_by:
             status = "NO_DATA"
         elif exact_match:
@@ -170,6 +192,8 @@ def calculate_compare(period_id: int, company_id: int, db: Session, lang: str = 
             status = "BUCKET_MATCH"
         elif group_match:
             status = "GROUP_MATCH"
+        elif total_match:
+            status = "TOTAL_MATCH"
         else:
             status = "MISMATCH"
 
@@ -199,12 +223,30 @@ def calculate_compare(period_id: int, company_id: int, db: Session, lang: str = 
             "group_label": (GROUP_LABEL_EN if account_type_label is ACCOUNT_TYPE_LABEL_EN else GROUP_LABEL_KO).get(my_group, my_group) if my_group else "",
             "group_my_total": my_group_total,
             "group_their_total": their_group_total,
+            "total_my": my_total,
+            "total_their": their_total,
             "status": status,
             # 하위 호환 — 대시보드 등 기존 이진 판정 사용처를 위해 유지 (완전일치·분류차이만 '일치'로 간주)
-            "matched": status in ("EXACT_MATCH", "BUCKET_MATCH", "GROUP_MATCH"),
+            "matched": status in ("EXACT_MATCH", "BUCKET_MATCH", "GROUP_MATCH", "TOTAL_MATCH"),
             # 실제 조사가 필요한 행(대시보드 미매칭 카운트 기준) — 데이터 미입력은 제외
             "needs_review": status == "MISMATCH",
         })
 
-    results.sort(key=lambda r: (r["counterparty_code"], r["account_code"] or r["their_account_code"] or ""))
+    # 조치가 필요한 항목(불일치/미입력)을 맨 위로, 그다음 매칭 정밀도가 높은 순으로 묶어서 보여준다.
+    status_order = {"MISMATCH": 0, "NO_DATA": 1, "EXACT_MATCH": 2, "GROUP_MATCH": 3, "BUCKET_MATCH": 4, "TOTAL_MATCH": 5}
+
+    def _sort_key(r):
+        rank = status_order.get(r["status"], 99)
+        cp = r["counterparty_code"]
+        if r["status"] == "GROUP_MATCH":
+            # 성격군차이(GROUP_MATCH) 건은 계정코드 순서가 아니라, 상쇄되는 짝(절대값은 같고
+            # 부호만 반대인 잔액차이)이 바로 옆에 붙어 보이도록 |잔액차이| 내림차순으로 모아준다.
+            return (rank, cp, 0, r["group"] or "", -round(abs(r["variance"]), 2), r["variance"])
+        if r["status"] == "TOTAL_MATCH":
+            # 전체총액차이(TOTAL_MATCH) 건은 성격군마저 서로 다를 수 있으므로 그룹핑 없이,
+            # 상쇄되는 짝이 옆에 붙도록 |잔액차이| 내림차순으로만 모아준다.
+            return (rank, cp, 0, "", -round(abs(r["variance"]), 2), r["variance"])
+        return (rank, cp, 1, "", 0.0, r["account_code"] or r["their_account_code"] or "")
+
+    results.sort(key=_sort_key)
     return results

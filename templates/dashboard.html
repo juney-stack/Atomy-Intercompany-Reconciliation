@@ -57,10 +57,10 @@
             <th class="px-3 py-2 text-center w-10">No.</th>
             <th class="px-3 py-2 text-left">{% if lang == 'en' %}Code{% else %}법인코드{% endif %}</th>
             <th class="px-3 py-2 text-left">{% if lang == 'en' %}Company{% else %}법인명{% endif %}</th>
-            <th class="px-3 py-2 text-center">{% if lang == 'en' %}Currency{% else %}통화{% endif %}</th>
-            <th class="px-3 py-2 text-right">{% if lang == 'en' %}Entries{% else %}거래건수{% endif %}</th>
-            <th class="px-3 py-2 text-right">{% if lang == 'en' %}Mismatched{% else %}미매칭{% endif %}</th>
-            <th class="px-3 py-2 text-center">{% if lang == 'en' %}Status{% else %}진행{% endif %}</th>
+            <th class="px-3 py-2 text-center w-24 whitespace-nowrap">{% if lang == 'en' %}Currency{% else %}통화{% endif %}</th>
+            <th class="px-3 py-2 text-center w-24 whitespace-nowrap">{% if lang == 'en' %}Entries{% else %}거래건수{% endif %}</th>
+            <th class="px-3 py-2 text-center w-24 whitespace-nowrap">{% if lang == 'en' %}Mismatched{% else %}미매칭{% endif %}</th>
+            <th class="px-3 py-2 text-center min-w-[260px]">{% if lang == 'en' %}Status{% else %}진행{% endif %}</th>
             <th class="px-3 py-2 text-center">{% if lang == 'en' %}Open{% else %}이동{% endif %}</th>
           </tr>
         </thead>
@@ -76,22 +76,29 @@
                 {% endif %}
               </td>
               <td class="px-3 py-2 text-gray-700">{{ company.name }}</td>
-              <td class="px-3 py-2 text-center">
+              <td class="px-3 py-2 text-center w-24">
                 <span class="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs">{{ company.currency }}</span>
               </td>
-              <td class="px-3 py-2 text-right {% if s.entry_count %}font-semibold text-blue-700{% else %}text-gray-400{% endif %}">
+              <td class="px-3 py-2 text-center w-24 {% if s.entry_count %}font-semibold text-blue-700{% else %}text-gray-400{% endif %}">
                 {{ s.entry_count }}{% if lang == 'en' %}{% else %}건{% endif %}
               </td>
-              <td class="px-3 py-2 text-right {% if s.unmatched %}font-semibold text-red-600{% else %}text-green-600{% endif %}">
+              <td class="px-3 py-2 text-center w-24 {% if s.unmatched %}font-semibold text-red-600{% else %}text-green-600{% endif %}">
                 {{ s.unmatched or 0 }}{% if lang == 'en' %}{% else %}건{% endif %}
               </td>
               <td class="px-3 py-2 text-center">
                 {% if not s.entry_count %}
-                  <span class="bg-gray-100 text-gray-400 px-2 py-0.5 rounded-full text-xs">{% if lang == 'en' %}Not Started{% else %}미입력{% endif %}</span>
+                  <span class="bg-gray-100 text-gray-400 px-2 py-0.5 rounded-full text-xs whitespace-nowrap">{% if lang == 'en' %}Not Started{% else %}미입력{% endif %}</span>
                 {% elif s.unmatched %}
-                  <span class="bg-red-50 text-red-600 px-2 py-0.5 rounded-full text-xs font-medium">⚠ {{ s.unmatched }}{% if lang == 'en' %} Mismatched{% else %}건 미매칭{% endif %}</span>
+                  <div class="flex flex-row items-center justify-center gap-2 flex-nowrap">
+                    {% if s.mismatch %}
+                    <span class="bg-red-50 text-red-600 px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap">⚠ {{ s.mismatch }}{% if lang == 'en' %} Mismatch{% else %}건 불일치{% endif %}</span>
+                    {% endif %}
+                    {% if s.not_reported %}
+                    <span class="bg-amber-50 text-amber-600 px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap">△ {{ s.not_reported }}{% if lang == 'en' %} Not Reported{% else %}건 상대방 미입력{% endif %}</span>
+                    {% endif %}
+                  </div>
                 {% else %}
-                  <span class="bg-green-50 text-green-700 px-2 py-0.5 rounded-full text-xs font-medium">✓ {% if lang == 'en' %}Done{% else %}완료{% endif %}</span>
+                  <span class="bg-green-50 text-green-700 px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap">✓ {% if lang == 'en' %}Done{% else %}완료{% endif %}</span>
                 {% endif %}
               </td>
               <td class="px-3 py-2 text-center">

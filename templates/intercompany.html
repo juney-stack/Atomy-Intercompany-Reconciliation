@@ -204,14 +204,15 @@
       (4, 'text', 'center', ('Company' if lang == 'en' else '법인'), 90),
       (5, 'text', 'center', ('CounterParty' if lang == 'en' else '거래상대방'), 140),
       (6, 'text', 'center', ('Transaction Date' if lang == 'en' else '거래일자'), 110),
-      (7, 'text', 'center', 'COA', 110),
-      (8, 'text', 'center', 'Currency', 80),
-      (9, 'num', 'right', 'Amount', 110),
-      (10, 'text', 'center', 'Memo', 160),
-      (11, 'text', 'center', 'Operator', 90),
-      (12, 'text', 'center', 'Operated', 130),
+      (7, 'text', 'center', 'Acct. Code', 100),
+      (8, 'text', 'center', 'Acct. Name', 170),
+      (9, 'text', 'center', 'Currency', 80),
+      (10, 'num', 'right', 'Amount', 110),
+      (11, 'text', 'center', 'Memo', 160),
+      (12, 'text', 'center', 'Operator', 90),
+      (13, 'text', 'center', 'Operated', 130),
     ] %}
-    <table class="w-full text-xs border-collapse table-fixed" id="entries-table" style="min-width:1400px;">
+    <table class="w-full text-xs border-collapse table-fixed" id="entries-table" style="min-width:1550px;">
       <colgroup>
         <col style="width:36px;">
         {% for col, dtype, align, label, width in entry_columns %}
@@ -234,7 +235,7 @@
       </thead>
       <tbody id="entries-body">
         {% if not entries %}
-        <tr id="empty-row"><td colspan="13" class="px-4 py-8 text-center text-gray-400">{% if lang == 'en' %}No data.{% else %}데이터가 없습니다.{% endif %}</td></tr>
+        <tr id="empty-row"><td colspan="14" class="px-4 py-8 text-center text-gray-400">{% if lang == 'en' %}No data.{% else %}데이터가 없습니다.{% endif %}</td></tr>
         {% endif %}
         {% for e in entries %}
         <tr class="border-t hover:bg-gray-50" data-id="{{ e.id }}">
@@ -245,7 +246,8 @@
           <td class="px-3 py-2 text-center truncate">{{ e.company_code }}</td>
           <td class="px-3 py-2 text-center truncate" title="{{ e.counterparty_code }}{% if not e.counterparty_active %} ({% if lang == 'en' %}Inactive{% else %}비활성{% endif %}){% endif %}">{{ e.counterparty_code }}{% if not e.counterparty_active %} <span class="text-gray-400">({% if lang == 'en' %}Inactive{% else %}비활성{% endif %})</span>{% endif %}</td>
           <td class="px-3 py-2 text-center truncate">{{ e.txn_date.strftime('%Y-%m-%d') if e.txn_date else '' }}</td>
-          <td class="px-3 py-2 text-center font-mono truncate" title="{{ e.account_name }}">{{ e.account_code }}</td>
+          <td class="px-3 py-2 text-center font-mono truncate">{{ e.account_code }}</td>
+          <td class="px-3 py-2 text-center truncate" title="{{ e.account_name }}">{{ e.account_name }}</td>
           <td class="px-3 py-2 text-center truncate">{{ e.currency }}</td>
           <td class="px-3 py-2 num truncate">{{ e.amount|fmtnum }}</td>
           <td class="px-3 py-2 text-center truncate" title="{{ e.description }}">{{ e.description }}</td>
@@ -310,12 +312,13 @@
   <!-- Compare 그리드 -->
   {% set status_style = {
     'EXACT_MATCH':  {'row': '', 'badge': 'bg-green-50 text-green-700', 'ko': '완전일치', 'en': 'Exact Match'},
-    'BUCKET_MATCH': {'row': 'bg-blue-50', 'badge': 'bg-blue-50 text-blue-700', 'ko': '일치 (분류차이)', 'en': 'Match (Class. Diff)'},
-    'GROUP_MATCH':  {'row': 'bg-purple-50', 'badge': 'bg-purple-50 text-purple-700', 'ko': '일치 (성격군차이)', 'en': 'Match (Group Diff)'},
-    'MISMATCH':     {'row': 'row-diff-unexplained', 'badge': 'bg-red-50 text-red-600 font-medium', 'ko': '불일치', 'en': 'Mismatch'},
+    'BUCKET_MATCH': {'row': 'bg-blue-50', 'badge': 'bg-blue-50 text-blue-700', 'ko': '일치 (계정차이)', 'en': 'Match (Account Diff)'},
+    'GROUP_MATCH':  {'row': 'bg-purple-50', 'badge': 'bg-purple-50 text-purple-700', 'ko': '일치 (성격군차이)', 'en': 'Match (Type Diff)'},
+    'TOTAL_MATCH':  {'row': 'bg-teal-50', 'badge': 'bg-teal-50 text-teal-700', 'ko': '일치 (전체총액)', 'en': 'Match (Total)'},
+    'MISMATCH':     {'row': 'bg-red-50', 'badge': 'bg-red-50 text-red-600 font-medium', 'ko': '불일치', 'en': 'Mismatch'},
     'NO_DATA':      {'row': 'bg-gray-50', 'badge': 'bg-gray-100 text-gray-500', 'ko': '상대방 미입력', 'en': 'Not Reported'},
   } %}
-  <div class="px-4 pt-3 flex items-center justify-between flex-wrap gap-2">
+  <div class="px-4 pt-3 pb-3 flex items-center justify-between flex-wrap gap-2">
     <div class="text-xs text-gray-500 flex items-center flex-wrap gap-x-3 gap-y-1">
       <span>{% if lang == 'en' %}Results{% else %}조회결과{% endif %} <span class="font-bold text-blue-900">{{ compare_results|length }}</span> {% if lang == 'en' %}rows{% else %}건{% endif %}</span>
       {% for code, s in status_style.items() %}
@@ -362,9 +365,9 @@
         {% endfor %}
       </colgroup>
       <thead>
-        <tr class="bg-blue-900 text-white" style="position:sticky;top:0;z-index:10;">
+        <tr class="bg-blue-900 text-white">
           {% for col, dtype, align, label, width in compare_columns %}
-          <th class="px-2 py-1.5 text-{{ align }} relative {{ 'border-l-2 border-gray-400' if col in (7, 9) else '' }} {{ 'bg-yellow-400 text-black' if col in (7, 8) else '' }}" data-col="{{ col }}" data-type="{{ dtype }}">
+          <th class="px-2 py-1.5 text-{{ align }} {{ 'bg-yellow-400 text-black' if col in (7, 8) else 'bg-blue-900 text-white' }} {{ 'border-l-2 border-gray-400' if col in (7, 9) else '' }}" data-col="{{ col }}" data-type="{{ dtype }}" style="position:sticky;top:0;z-index:10;">
             <div class="flex items-center {{ 'justify-center' if align == 'center' else ('justify-end' if align == 'right' else 'justify-between') }} gap-1 overflow-hidden">
               <span class="truncate">{{ label }}</span>
               <span class="col-flt-arrow cursor-pointer {{ 'opacity-70' if col in (7, 8) else 'opacity-90' }} shrink-0" data-table="compare" data-col="{{ col }}" data-type="{{ dtype }}" title="{% if lang == 'en' %}Sort / Filter{% else %}정렬/필터{% endif %}" onclick="openColFilter('compare', {{ col }}, '{{ dtype }}', this)" style="font-size:9px;">▼</span>
@@ -388,55 +391,83 @@
         {% set s = status_style.get(r.status, {'row': '', 'badge': 'bg-gray-100 text-gray-500', 'ko': r.status, 'en': r.status}) %}
         {% set var_color = 'text-red-600' if r.variance > 0.005 else ('text-blue-600' if r.variance < -0.005 else 'text-gray-700') %}
         {% set no_data = r.status == 'NO_DATA' %}
-        <tr class="border-t hover:bg-gray-50 {{ s.row }}">
-          <td class="px-2 py-1.5 text-center truncate">{{ r.account_type_label }}</td>
+        <tr class="border-t hover:bg-black/5 {{ s.row }}" style="height:44px;">
+          <td class="px-2 py-1.5 text-center whitespace-normal break-words leading-tight" title="{{ r.account_type_label }}">{{ r.account_type_label }}</td>
           <td class="px-2 py-1.5 text-center truncate">{{ r.my_company_code }}</td>
           <td class="px-2 py-1.5 text-center truncate" title="{{ r.counterparty_name }}">{{ r.counterparty_code }}{% if not r.counterparty_active %} <span class="text-gray-400">({% if lang == 'en' %}Inactive{% else %}비활성{% endif %})</span>{% endif %}</td>
           <td class="px-2 py-1.5 text-center font-mono truncate">{{ r.account_code or '' }}</td>
-          <td class="px-2 py-1.5 text-center truncate" title="{{ r.account_name }}">{{ r.account_name }}</td>
+          <td class="px-2 py-1.5 text-center whitespace-normal break-words leading-tight" title="{{ r.account_name }}">{{ r.account_name }}</td>
           <td class="px-2 py-1.5 text-center truncate">{{ r.currency }}</td>
-          <td class="px-2 py-1.5 num-center truncate">{{ r.my_amount|fmtnum }}</td>
+          <td class="px-2 py-1.5 num truncate">{{ r.my_amount|fmtnum }}</td>
           <td class="px-2 py-1.5 text-center border-l-2 border-gray-300">
-            <span class="{{ s.badge }} px-2 py-0.5 rounded-full text-xs" title="{% if r.status == 'GROUP_MATCH' %}{% if lang == 'en' %}{{ r.group_label }} group total — mine: {{ r.group_my_total|fmtnum }} / theirs: {{ r.group_their_total|fmtnum }} (different account classification, same overall claim/obligation){% else %}{{ r.group_label }} 성격군 합계 — 본인: {{ r.group_my_total|fmtnum }} / 상대: {{ r.group_their_total|fmtnum }} (계정 분류는 다르지만 채권·채무 총액은 일치){% endif %}{% else %}{% if lang == 'en' %}{{ r.bucket_label }} bucket total — mine: {{ r.bucket_my_total|fmtnum }} / theirs: {{ r.bucket_their_total|fmtnum }}{% if r.mapping_missing %} — no mapping defined for the counterparty's account{% endif %}{% else %}{{ r.bucket_label }} 성격군 합계 — 본인: {{ r.bucket_my_total|fmtnum }} / 상대: {{ r.bucket_their_total|fmtnum }}{% if r.mapping_missing %} — 상대 계정에 대한 매핑 없음{% endif %}{% endif %}{% endif %}">{{ s.en if lang == 'en' else s.ko }}{% if r.mapping_missing %} ⚠{% endif %}</span>
+            <span class="{{ s.badge }} px-2 py-0.5 rounded-full text-xs" title="{% if r.status == 'GROUP_MATCH' %}{% if lang == 'en' %}{{ r.group_label }} group total — mine: {{ r.group_my_total|fmtnum }} / theirs: {{ r.group_their_total|fmtnum }} (different account classification, same overall claim/obligation){% else %}{{ r.group_label }} 성격군 합계 — 본인: {{ r.group_my_total|fmtnum }} / 상대: {{ r.group_their_total|fmtnum }} (계정 분류는 다르지만 채권·채무 총액은 일치){% endif %}{% elif r.status == 'TOTAL_MATCH' %}{% if lang == 'en' %}Total with this counterparty — mine: {{ r.total_my|fmtnum }} / theirs: {{ r.total_their|fmtnum }} (different account & classification, but overall total matches){% else %}상대법인 거래 총액 — 본인: {{ r.total_my|fmtnum }} / 상대: {{ r.total_their|fmtnum }} (계정과목·성격군은 다르지만 전체 총액은 일치){% endif %}{% else %}{% if lang == 'en' %}{{ r.bucket_label }} bucket total — mine: {{ r.bucket_my_total|fmtnum }} / theirs: {{ r.bucket_their_total|fmtnum }}{% if r.mapping_missing %} — no mapping defined for the counterparty's account{% endif %}{% else %}{{ r.bucket_label }} 성격군 합계 — 본인: {{ r.bucket_my_total|fmtnum }} / 상대: {{ r.bucket_their_total|fmtnum }}{% if r.mapping_missing %} — 상대 계정에 대한 매핑 없음{% endif %}{% endif %}{% endif %}">{{ s.en if lang == 'en' else s.ko }}{% if r.mapping_missing %} ⚠{% endif %}</span>
           </td>
-          <td class="px-2 py-1.5 num-center font-semibold truncate {{ var_color }}">{{ '' if no_data else r.variance|fmtnum }}</td>
+          <td class="px-2 py-1.5 num font-semibold truncate {{ var_color }}">{{ r.variance|fmtnum }}</td>
           <td class="px-2 py-1.5 text-center truncate border-l-2 border-gray-300">{{ '' if no_data else r.counterparty_code }}</td>
           <td class="px-2 py-1.5 text-center truncate">{{ '' if no_data else r.my_company_code }}</td>
           <td class="px-2 py-1.5 text-center font-mono truncate">{{ '' if no_data else (r.their_account_code or '') }}</td>
-          <td class="px-2 py-1.5 text-center truncate" title="{{ '' if no_data else r.their_account_name }}">{{ '' if no_data else r.their_account_name }}</td>
-          <td class="px-2 py-1.5 num-center truncate">{{ '' if no_data else r.their_amount|fmtnum }}</td>
+          <td class="px-2 py-1.5 text-center whitespace-normal break-words leading-tight" title="{{ '' if no_data else r.their_account_name }}">{{ '' if no_data else r.their_account_name }}</td>
+          <td class="px-2 py-1.5 num truncate">{{ '' if no_data else r.their_amount|fmtnum }}</td>
         </tr>
         {% endfor %}
       </tbody>
+      {% if compare_results %}
+      {% set total_variance = compare_results | sum(attribute='variance') %}
+      <tfoot>
+        <tr class="text-gray-800">
+          <td colspan="7" class="px-2 py-1.5 bg-slate-100" style="position:sticky;bottom:0;z-index:10;box-shadow:inset 0 1px 0 0 #fff;"></td>
+          <td class="px-2 py-1.5 text-center text-xs font-bold bg-slate-100" style="position:sticky;bottom:0;z-index:10;box-shadow:inset 0 1px 0 0 #fff;">{% if lang == 'en' %}Total Variance{% else %}잔액차이 합계{% endif %}</td>
+          <td class="px-2 py-1.5 num text-xs font-bold bg-slate-100 text-gray-800" style="position:sticky;bottom:0;z-index:10;box-shadow:inset 0 1px 0 0 #fff;">
+            {% if total_variance|abs > 0.005 %}
+            <span class="bg-red-600 text-white px-2 py-0.5 rounded-full">{{ total_variance|fmtnum }}</span>
+            {% else %}
+            {{ total_variance|fmtnum }}
+            {% endif %}
+          </td>
+          <td colspan="5" class="px-2 py-1.5 text-right text-xs font-bold bg-slate-100 {{ 'text-red-600' if total_variance|abs > 0.005 else '' }}" style="position:sticky;bottom:0;z-index:10;box-shadow:inset 0 1px 0 0 #fff;">
+            {% if total_variance|abs > 0.005 %}
+            <span class="inline-flex items-center gap-1">⚠ {% if lang == 'en' %}Please review the intercompany data against the counterparty's data.{% else %}내부거래 데이터를 상대법인 데이터와 비교 검토하십시오.{% endif %}</span>
+            {% endif %}
+          </td>
+        </tr>
+      </tfoot>
+      {% endif %}
     </table>
     </div>
   </div>
 
   <!-- 세부항목 -->
-  <div class="px-4 pt-1 flex items-center justify-between flex-wrap gap-2">
-    <span class="text-xs text-gray-500">{% if lang == 'en' %}Detail (underlying raw entries){% else %}세부항목 (원본 거래 내역){% endif %}</span>
-    <input id="compareDetailSearch" type="text" oninput="filterCompareDetail()"
-           placeholder="{% if lang == 'en' %}Search company, COA, memo…{% else %}법인, 계정, 적요 등으로 검색…{% endif %}"
-           class="border rounded px-3 py-1.5 text-xs w-72">
+  <div class="px-4 pt-1">
+    <span class="text-xs text-gray-500">{% if lang == 'en' %}Details (underlying raw entries){% else %}세부항목 (원본 거래 내역){% endif %}</span>
   </div>
   {% set detail_columns = [
-      (0, 'text', ('Type' if lang == 'en' else '유형')),
-      (1, 'text', ('Company' if lang == 'en' else '법인')),
-      (2, 'text', ('CounterParty' if lang == 'en' else '상대방')),
-      (3, 'text', ('Date' if lang == 'en' else '일자')),
-      (4, 'text', 'COA'),
-      (5, 'text', ('Currency' if lang == 'en' else '통화')),
-      (6, 'num', ('Amount' if lang == 'en' else '금액')),
-      (7, 'text', ('Memo' if lang == 'en' else '적요')),
+      (0, 'text', ('Type' if lang == 'en' else '유형'), 56),
+      (1, 'text', ('Company' if lang == 'en' else '법인'), 56),
+      (2, 'text', ('CounterParty' if lang == 'en' else '상대방'), 64),
+      (3, 'text', ('Date' if lang == 'en' else '일자'), 92),
+      (4, 'text', 'COA', 84),
+      (5, 'text', ('Currency' if lang == 'en' else '통화'), 56),
+      (6, 'num', ('Amount' if lang == 'en' else '금액'), 96),
+      (7, 'text', ('Memo' if lang == 'en' else '적요'), 80),
   ] %}
   <div class="p-4 pt-2 grid grid-cols-2 gap-3">
     <div class="bg-white rounded-xl border shadow-sm overflow-hidden">
-      <div class="bg-blue-900 text-white text-xs font-semibold px-3 py-1.5">{% if lang == 'en' %}Mine{% else %}내 데이터{% endif %}</div>
+      <div class="bg-blue-900 text-white text-xs font-semibold px-3 py-1.5 flex items-center justify-between gap-2">
+        <span class="shrink-0">{% if lang == 'en' %}Entity{% else %}내 데이터{% endif %}</span>
+        <input id="compareDetailSearchMine" type="text" oninput="filterCompareDetail()"
+               placeholder="{% if lang == 'en' %}Search company, COA, memo…{% else %}법인, 계정, 적요 등으로 검색…{% endif %}"
+               class="border-0 rounded px-2 py-1 text-xs w-56 text-gray-800">
+      </div>
       <div style="overflow-x:auto;max-height:320px;overflow-y:auto;">
-      <table class="w-full text-xs border-collapse">
+      <table class="w-full text-xs border-collapse table-fixed">
+        <colgroup>
+          {% for col, dtype, label, width in detail_columns %}
+          <col style="width:{{ width }}px;">
+          {% endfor %}
+        </colgroup>
         <thead>
           <tr class="bg-gray-100 text-gray-600">
-            {% for col, dtype, label in detail_columns %}
+            {% for col, dtype, label, width in detail_columns %}
             <th class="px-2 py-1.5 text-center relative" data-col="{{ col }}" data-type="{{ dtype }}">
               <div class="flex items-center justify-center gap-1 overflow-hidden">
                 <span class="truncate">{{ label }}</span>
@@ -453,14 +484,14 @@
           {% for e in compare_detail_mine %}
           <tr class="border-t hover:bg-gray-50 compare-detail-row"
               data-search="{{ ((e.account_type_label or '') ~ ' ' ~ e.company_code ~ ' ' ~ e.counterparty_code ~ ' ' ~ e.account_code ~ ' ' ~ (e.account_name or '') ~ ' ' ~ e.currency ~ ' ' ~ (e.description or '')) | lower }}">
-            <td class="px-2 py-1 text-center">{{ e.account_type_label }}</td>
-            <td class="px-2 py-1 text-center">{{ e.company_code }}</td>
-            <td class="px-2 py-1 text-center">{{ e.counterparty_code }}</td>
-            <td class="px-2 py-1 text-center">{{ e.txn_date.strftime('%Y-%m-%d') if e.txn_date else '' }}</td>
-            <td class="px-2 py-1 text-center font-mono" title="{{ e.account_name }}">{{ e.account_code }}</td>
-            <td class="px-2 py-1 text-center">{{ e.currency }}</td>
+            <td class="px-2 py-1 text-center truncate">{{ e.account_type_label }}</td>
+            <td class="px-2 py-1 text-center truncate">{{ e.company_code }}</td>
+            <td class="px-2 py-1 text-center truncate">{{ e.counterparty_code }}</td>
+            <td class="px-2 py-1 text-center whitespace-nowrap">{{ e.txn_date.strftime('%Y-%m-%d') if e.txn_date else '' }}</td>
+            <td class="px-2 py-1 text-center font-mono truncate" title="{{ e.account_name }}">{{ e.account_code }}</td>
+            <td class="px-2 py-1 text-center truncate">{{ e.currency }}</td>
             <td class="px-2 py-1 num-center">{{ e.amount|fmtnum }}</td>
-            <td class="px-2 py-1 text-center" title="{{ e.description }}">{{ e.description }}</td>
+            <td class="px-2 py-1 text-center truncate" title="{{ e.description }}">{{ e.description }}</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -468,12 +499,22 @@
       </div>
     </div>
     <div class="bg-white rounded-xl border shadow-sm overflow-hidden">
-      <div class="bg-blue-900 text-white text-xs font-semibold px-3 py-1.5">{% if lang == 'en' %}Counterparty{% else %}상대방 데이터{% endif %}</div>
+      <div class="bg-blue-900 text-white text-xs font-semibold px-3 py-1.5 flex items-center justify-between gap-2">
+        <span class="shrink-0">{% if lang == 'en' %}Counterparty{% else %}상대방 데이터{% endif %}</span>
+        <input id="compareDetailSearchTheirs" type="text" oninput="filterCompareDetail()"
+               placeholder="{% if lang == 'en' %}Search company, COA, memo…{% else %}법인, 계정, 적요 등으로 검색…{% endif %}"
+               class="border-0 rounded px-2 py-1 text-xs w-56 text-gray-800">
+      </div>
       <div style="overflow-x:auto;max-height:320px;overflow-y:auto;">
-      <table class="w-full text-xs border-collapse">
+      <table class="w-full text-xs border-collapse table-fixed">
+        <colgroup>
+          {% for col, dtype, label, width in detail_columns %}
+          <col style="width:{{ width }}px;">
+          {% endfor %}
+        </colgroup>
         <thead>
           <tr class="bg-gray-100 text-gray-600">
-            {% for col, dtype, label in detail_columns %}
+            {% for col, dtype, label, width in detail_columns %}
             <th class="px-2 py-1.5 text-center relative" data-col="{{ col }}" data-type="{{ dtype }}">
               <div class="flex items-center justify-center gap-1 overflow-hidden">
                 <span class="truncate">{{ label }}</span>
@@ -490,14 +531,14 @@
           {% for e in compare_detail_theirs %}
           <tr class="border-t hover:bg-gray-50 compare-detail-row"
               data-search="{{ ((e.account_type_label or '') ~ ' ' ~ e.company_code ~ ' ' ~ e.counterparty_code ~ ' ' ~ e.account_code ~ ' ' ~ (e.account_name or '') ~ ' ' ~ e.currency ~ ' ' ~ (e.description or '')) | lower }}">
-            <td class="px-2 py-1 text-center">{{ e.account_type_label }}</td>
-            <td class="px-2 py-1 text-center">{{ e.company_code }}</td>
-            <td class="px-2 py-1 text-center">{{ e.counterparty_code }}</td>
-            <td class="px-2 py-1 text-center">{{ e.txn_date.strftime('%Y-%m-%d') if e.txn_date else '' }}</td>
-            <td class="px-2 py-1 text-center font-mono" title="{{ e.account_name }}">{{ e.account_code }}</td>
-            <td class="px-2 py-1 text-center">{{ e.currency }}</td>
+            <td class="px-2 py-1 text-center truncate">{{ e.account_type_label }}</td>
+            <td class="px-2 py-1 text-center truncate">{{ e.company_code }}</td>
+            <td class="px-2 py-1 text-center truncate">{{ e.counterparty_code }}</td>
+            <td class="px-2 py-1 text-center whitespace-nowrap">{{ e.txn_date.strftime('%Y-%m-%d') if e.txn_date else '' }}</td>
+            <td class="px-2 py-1 text-center font-mono truncate" title="{{ e.account_name }}">{{ e.account_code }}</td>
+            <td class="px-2 py-1 text-center truncate">{{ e.currency }}</td>
             <td class="px-2 py-1 num-center">{{ e.amount|fmtnum }}</td>
-            <td class="px-2 py-1 text-center" title="{{ e.description }}">{{ e.description }}</td>
+            <td class="px-2 py-1 text-center truncate" title="{{ e.description }}">{{ e.description }}</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -577,7 +618,7 @@
     location = `/intercompany/resolve?year=${y}&quarter=${q}&company_id=${COMPANY_ID}&tab=${TAB}`;
   };
 
-  /* ── 세부항목(원본 거래) 검색 — 두 테이블(내 데이터/상대방 데이터)을 동시에 필터링.
+  /* ── 세부항목(원본 거래) 검색 — 내 데이터/상대방 데이터 각각 자기 테이블 위 검색창으로 독립 필터링.
      열별 필터(_applyAllColFilters)와 AND 조건으로 합쳐지도록 그 경로를 그대로 재사용한다. ── */
   window.filterCompareDetail = function () {
     _applyAllColFilters('detail_mine');
@@ -684,9 +725,9 @@
     detail_mine: { tbody: 'compare-detail-mine-body', emptyRowId: 'compare-detail-mine-empty' },
     detail_theirs: { tbody: 'compare-detail-theirs-body', emptyRowId: 'compare-detail-theirs-empty' },
   };
-  // 세부항목 테이블은 상단 자유검색(compareDetailSearch)과 열별 필터가 공존해야 하므로,
-  // 열 필터를 적용할 때 검색어 조건도 함께 AND로 걸어준다.
-  const _EXTRA_SEARCH_BOX = { detail_mine: 'compareDetailSearch', detail_theirs: 'compareDetailSearch' };
+  // 세부항목 테이블은 각자 테이블 위 자유검색(compareDetailSearchMine/Theirs)과 열별 필터가
+  // 공존해야 하므로, 열 필터를 적용할 때 검색어 조건도 함께 AND로 걸어준다.
+  const _EXTRA_SEARCH_BOX = { detail_mine: 'compareDetailSearchMine', detail_theirs: 'compareDetailSearchTheirs' };
 
   function _extraSearchMatches(row, tableId) {
     const boxId = _EXTRA_SEARCH_BOX[tableId];

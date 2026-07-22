@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{% block title %}{% if request.cookies.get('lang', 'ko') == 'en' %}ATOMY Intercompany Reconciliation{% else %}내부거래 대사{% endif %}{% endblock %}</title>
+  <title>{% block title %}{% if request.cookies.get('lang', 'ko') == 'en' %}Intercompany Reconciliation{% else %}내부거래 대사{% endif %}{% endblock %}</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/htmx.org@1.9.12" defer></script>
   <style>
@@ -25,7 +25,7 @@
     <div class="flex items-center gap-6">
       <a href="/dashboard" class="flex items-center gap-2.5 shrink-0">
         <img src="/static/img/atomy-logo-white.png" alt="ATOMY" class="h-7 w-auto" />
-        <span class="font-bold text-base tracking-wide whitespace-nowrap">{% if lang == 'en' %}ATOMY Intercompany Reconciliation{% else %}내부거래 대사{% endif %}</span>
+        <span class="font-bold text-base tracking-wide whitespace-nowrap">{% if lang == 'en' %}Intercompany Reconciliation{% else %}내부거래 대사{% endif %}</span>
       </a>
       {% if current_user %}
         {% set path = request.url.path %}

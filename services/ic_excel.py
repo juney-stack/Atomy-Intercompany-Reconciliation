@@ -68,7 +68,7 @@ def _parse_date(value):
 
 def parse_upload_workbook(file_bytes: bytes, coa_type_by_code: dict, type_scope_map: dict,
                           valid_entity_codes: set, valid_currencies: set, period_year: int = None,
-                          coa_name_by_code: dict = None) -> tuple:
+                          coa_name_by_code: dict = None, own_company_code: str = None) -> tuple:
     """IT01/IT02 두 시트를 모두 읽어 스코프별로 파싱 + 검증한다.
 
     coa_type_by_code: {account_code: account_type}
@@ -76,6 +76,7 @@ def parse_upload_workbook(file_bytes: bytes, coa_type_by_code: dict, type_scope_
     period_year: 현재 결산연도 — 거래일자가 이 연도를 초과하면 오류 처리한다.
     coa_name_by_code: {account_code: account_name} — G/L name은 엑셀 파일의 값을 신뢰하지 않고
     항상 이 등록된 CoA 계정명으로 덮어쓴다(COA_CODE만 정확히 입력하면 자동으로 반영됨).
+    own_company_code: 업로드하는 본인 법인코드 — COUNTER_PARTY_CODE에 본인 코드를 입력하면 오류 처리한다.
 
     반환값: (parsed: {"goods": [...], "others": [...]}, errors: [str, ...])
     errors가 있으면 parsed는 무시하고 아무것도 저장하지 말아야 한다(업로드 전 검증 실패).
@@ -123,6 +124,8 @@ def parse_upload_workbook(file_bytes: bytes, coa_type_by_code: dict, type_scope_
                 row_errors.append("COUNTER_PARTY_CODE가 비어 있습니다.")
             elif cp_code not in valid_entity_codes:
                 row_errors.append(f"COUNTER_PARTY_CODE '{cp_code}'는 등록되지 않은 법인코드입니다.")
+            elif own_company_code and cp_code == own_company_code:
+                row_errors.append(f"COUNTER_PARTY_CODE '{cp_code}'는 본인 법인코드입니다. 상대법인 코드를 입력하세요.")
 
             if not currency:
                 row_errors.append("CURRENCY_CODE가 비어 있습니다.")
@@ -219,7 +222,9 @@ def export_compare(rows: list, lang: str = "ko") -> BytesIO:
     """대사(Compare) 탭 요약 결과 내보내기 — 화면과 동일하게 내 데이터/매칭결과·차이/상대 데이터 순서."""
     status_label = {
         "EXACT_MATCH": ("완전일치", "Exact Match"),
-        "BUCKET_MATCH": ("일치 (분류차이)", "Match (Class. Diff)"),
+        "BUCKET_MATCH": ("일치 (계정차이)", "Match (Account Diff)"),
+        "GROUP_MATCH": ("일치 (성격군차이)", "Match (Type Diff)"),
+        "TOTAL_MATCH": ("일치 (전체총액)", "Match (Total)"),
         "MISMATCH": ("불일치", "Mismatch"),
         "NO_DATA": ("상대방 미입력", "Not Reported"),
     }
