@@ -504,8 +504,42 @@ async def admin_mapping_save(
     """계정 매핑 저장 — mapping_id가 있으면 수정, 없으면 신규 등록"""
     reference_code = reference_code.strip()
     compare_code = compare_code.strip()
+    coa_type = coa_type.strip()
     if not reference_code or not compare_code:
         return RedirectResponse("/admin/coa?sub=mapping&error=계정코드를 선택하세요", status_code=302)
+
+    # 매핑의 coa_type은 표시용이 아니라 reference_code 계정의 실제 CoA TYPE과 반드시 같아야
+    # 한다 — 다르면 화면에는 맞는 것처럼 보여도 실제 대사 계산(COAItem.account_type 기준)은
+    # 여전히 예전 TYPE으로 돌아가는 혼선이 생긴다.
+    ref_item = db.query(COAItem).filter_by(account_code=reference_code).first()
+    ref_actual_type = ref_item.account_type if ref_item else None
+    if ref_actual_type != coa_type:
+        actual_label = ACCOUNT_TYPE_LABEL_KO.get(ref_actual_type, ref_actual_type or "미분류")
+        input_label = ACCOUNT_TYPE_LABEL_KO.get(coa_type, coa_type)
+        return RedirectResponse(
+            f"/admin/coa?sub=mapping&error='{reference_code}' 계정의 실제 CoA TYPE은 "
+            f"'{actual_label}'입니다. 매핑을 저장하려면 먼저 CoA 관리에서 계정 TYPE을 "
+            f"'{input_label}'로 맞춰주세요.",
+            status_code=302,
+        )
+
+    # compare_code는 유니크 제약이 없어서, 서로 다른 reference_code 두 개가 같은 compare_code를
+    # 가리키도록 등록할 수 있다 — 이러면 역방향 조회(mapping_rev)에서 나중에 저장된 쪽이 먼저
+    # 것을 조용히 덮어써서, 기존 매핑의 역방향 연결이 에러 없이 끊어지는 문제가 생긴다.
+    compare_conflict_q = db.query(IntercompanyMapping).filter(IntercompanyMapping.compare_code == compare_code)
+    if mapping_id:
+        compare_conflict_q = compare_conflict_q.filter(IntercompanyMapping.id != int(mapping_id))
+    else:
+        compare_conflict_q = compare_conflict_q.filter(IntercompanyMapping.reference_code != reference_code)
+    compare_conflict = compare_conflict_q.first()
+    if compare_conflict:
+        return RedirectResponse(
+            f"/admin/coa?sub=mapping&error='{compare_code}' 계정은 이미 '{compare_conflict.reference_code}' "
+            f"매핑의 상대계정으로 쓰이고 있습니다. 같은 상대계정을 서로 다른 매핑에 중복 등록하면 "
+            f"기존 매핑의 역방향 연결이 조용히 덮어써집니다 — 기존 매핑을 먼저 삭제하거나 다른 "
+            f"상대계정을 선택하세요.",
+            status_code=302,
+        )
 
     if mapping_id:
         row = db.query(IntercompanyMapping).get(int(mapping_id))
@@ -584,6 +618,23 @@ async def admin_coa_add(
     ))
     db.commit()
     return RedirectResponse(f"/admin/coa?sub={sheet.lower()}", status_code=302)
+
+
+@router.post("/coa/{item_id}/type")
+async def admin_coa_update_type(
+    item_id: int,
+    account_type: str = Form(""),
+    db: Session = Depends(get_db),
+    _=Depends(get_admin_user),
+):
+    """CoA 항목의 거래유형(TYPE)만 인라인 수정 — 대사 계산이 실제로 참조하는 값이라
+    계정 매핑(coa_type, 표시 전용)과 별개로 여기서 직접 고칠 수 있어야 한다."""
+    item = db.query(COAItem).get(item_id)
+    if not item:
+        raise HTTPException(404)
+    item.account_type = account_type.strip() or None
+    db.commit()
+    return JSONResponse({"ok": True})
 
 
 @router.post("/coa/delete/{item_id}")

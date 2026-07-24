@@ -289,11 +289,13 @@
         <tr style="background:{{ row_bg }};border-bottom:1px solid rgba(0,0,0,0.05);font-weight:{{ fw }};height:24px;"
             data-search="{{ ((item.account_code or '') ~ ' ' ~ display_name ~ ' ' ~ (item.name_ko or '') ~ ' ' ~ (item.name_en or '') ~ ' ' ~ (item.account_name or '')) | lower }}">
           <td class="border border-gray-200 overflow-hidden text-ellipsis text-center" style="font-size:10px;color:#6b7280;white-space:nowrap;">
-            {% if item.account_type %}
-              <span class="px-1 py-0.5 rounded" style="background:#eef2ff;color:#3730a3;">
-                {{ account_type_label_en.get(item.account_type, item.account_type) if lang == 'en' else account_type_label_ko.get(item.account_type, item.account_type) }}
-              </span>
-            {% endif %}
+            <select onchange="updateCoaType({{ item.id }}, this)"
+                    style="background:#eef2ff;color:#3730a3;border:none;font-size:10px;width:100%;">
+              <option value="" {% if not item.account_type %}selected{% endif %}>{% if lang == 'en' %}(none){% else %}(미분류){% endif %}</option>
+              {% for code, ko, en in account_types %}
+              <option value="{{ code }}" {% if item.account_type == code %}selected{% endif %}>{{ en if lang == 'en' else ko }}</option>
+              {% endfor %}
+            </select>
           </td>
           <td class="px-2 border border-gray-200 font-mono text-center" style="color:#555;font-size:10px;overflow:hidden;">
             {{ item.account_code or '' }}
@@ -368,6 +370,20 @@ async function delCoa(id, btn) {
   const resp = await fetch('/admin/coa/delete/' + id, {method:'POST', body: form});
   if (resp.ok) btn.closest('tr').remove();
   else alert('삭제 실패');
+}
+
+async function updateCoaType(id, sel) {
+  const prev = sel.dataset.prev || sel.value;
+  const form = new FormData();
+  form.append('csrf_token', getCsrfToken());
+  form.append('account_type', sel.value);
+  const resp = await fetch('/admin/coa/' + id + '/type', {method:'POST', body: form});
+  if (resp.ok) {
+    sel.dataset.prev = sel.value;
+  } else {
+    alert('저장 실패');
+    sel.value = prev;
+  }
 }
 </script>
 {% endblock %}

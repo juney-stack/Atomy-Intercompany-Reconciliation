@@ -927,26 +927,33 @@
     el.style.color = isErr ? '#dc2626' : '#16a34a';
   }
 
-  window.showErrorModal = function (title, errors) {
+  let _msgModalResolve = null;
+  window.showMsgModal = function (title, messages, isError) {
     document.getElementById('error-modal-title').textContent = title;
     const list = document.getElementById('error-modal-list');
     list.innerHTML = '';
-    errors.forEach(msg => {
+    messages.forEach(msg => {
       const isHeader = /^\[.*\]$/.test(msg);
       const line = document.createElement('div');
       if (isHeader) {
         line.style.cssText = 'padding:8px 0 4px;font-weight:700;color:#1F4E79;border-bottom:1px solid #d1d5db;';
       } else {
-        line.style.cssText = 'padding:3px 0 3px 8px;border-bottom:1px solid #f3f4f6;color:#dc2626;';
+        line.style.cssText = `padding:3px 0 3px 8px;border-bottom:1px solid #f3f4f6;color:${isError ? '#dc2626' : '#16a34a'};`;
       }
       line.textContent = msg;
       list.appendChild(line);
     });
     document.getElementById('error-modal').style.display = 'flex';
+    return new Promise(resolve => { _msgModalResolve = resolve; });
+  };
+
+  window.showErrorModal = function (title, errors) {
+    return showMsgModal(title, errors, true);
   };
 
   window.closeErrorModal = function () {
     document.getElementById('error-modal').style.display = 'none';
+    if (_msgModalResolve) { _msgModalResolve(); _msgModalResolve = null; }
   };
 
   let _confirmResolve = null;
@@ -969,7 +976,10 @@
     const currency = document.getElementById('add-currency').value;
     const amount = document.getElementById('add-amount').value.replace(/,/g, '');
     const description = document.getElementById('add-description').value;
-    if (!accountCode || !counterpartyId || !amount) { showStatus(LANG === 'en' ? 'Fill all required fields.' : '필수 항목을 입력하세요.', true); return; }
+    if (!accountCode || !counterpartyId || !amount) {
+      showErrorModal(LANG === 'en' ? 'Input error' : '입력 오류', [LANG === 'en' ? 'Fill all required fields.' : '필수 항목을 입력하세요.']);
+      return;
+    }
 
     const form = new FormData();
     form.append('account_code', accountCode);
@@ -982,22 +992,34 @@
     form.append('csrf_token', getCsrfToken());
     const resp = await fetch(`/intercompany/${PERIOD_ID}/${COMPANY_ID}/entries`, { method: 'POST', body: form });
     if (resp.ok) {
+      await showMsgModal(LANG === 'en' ? 'Success' : '완료', [LANG === 'en' ? 'Added.' : '추가되었습니다.'], false);
       location.reload();
     } else {
       const data = await resp.json().catch(() => ({}));
-      showStatus(data.error || (LANG === 'en' ? 'Save failed.' : '저장 실패'), true);
+      showErrorModal(
+        LANG === 'en' ? 'Save failed — fix the following' : '저장 실패 — 다음을 수정하세요',
+        [data.error || (LANG === 'en' ? 'Save failed.' : '저장 실패')]
+      );
     }
   };
 
   window.deleteSelected = async function () {
     const ids = Array.from(document.querySelectorAll('.row-check:checked')).map(el => el.value);
-    if (!ids.length) { showStatus(LANG === 'en' ? 'Select rows to delete.' : '삭제할 행을 선택하세요.', true); return; }
-    if (!confirm(LANG === 'en' ? `Delete ${ids.length} row(s)?` : `${ids.length}건을 삭제하시겠습니까?`)) return;
+    if (!ids.length) {
+      showErrorModal(LANG === 'en' ? 'Input error' : '입력 오류', [LANG === 'en' ? 'Select rows to delete.' : '삭제할 행을 선택하세요.']);
+      return;
+    }
+    const proceed = await showConfirmModal(
+      LANG === 'en' ? 'Confirm Delete' : '삭제 확인',
+      LANG === 'en' ? `Delete ${ids.length} row(s)?` : `${ids.length}건을 삭제하시겠습니까?`
+    );
+    if (!proceed) return;
     for (const id of ids) {
       const form = new FormData();
       form.append('csrf_token', getCsrfToken());
       await fetch(`/intercompany/${PERIOD_ID}/${COMPANY_ID}/entries/${id}/delete`, { method: 'POST', body: form });
     }
+    await showMsgModal(LANG === 'en' ? 'Success' : '완료', [LANG === 'en' ? 'Deleted.' : '삭제되었습니다.'], false);
     location.reload();
   };
 
@@ -1041,7 +1063,11 @@
       const data = await resp.json().catch(() => ({}));
       if (resp.ok && data.ok) {
         const savedTotal = Object.values(data.counts || {}).reduce((a, b) => a + b, 0);
-        alert(LANG === 'en' ? `Upload complete — ${savedTotal} rows.` : `업로드 완료 — ${savedTotal}건.`);
+        await showMsgModal(
+          LANG === 'en' ? 'Success' : '완료',
+          [LANG === 'en' ? `Upload complete — ${savedTotal} rows.` : `업로드 완료 — ${savedTotal}건.`],
+          false
+        );
         location.reload();
       } else {
         const serverErrors = data.errors || [LANG === 'en' ? 'Upload failed.' : '업로드 실패'];

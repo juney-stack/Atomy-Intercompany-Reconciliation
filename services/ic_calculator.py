@@ -146,11 +146,13 @@ def calculate_compare(period_id: int, company_id: int, db: Session, lang: str = 
         real_code = code[len(_UNMAPPED_PREFIX):] if mapping_missing else code
 
         if mapping_missing:
-            # 상대가 쓴 코드만 존재 — 내 쪽엔 이 코드로 잡힌 게 없다.
+            # 상대가 쓴 코드만 존재 — 내 쪽엔 이 코드로 잡힌 게 없다. TYPE은 상대 계정의
+            # 실제 coa_type을 그대로 쓰는 게 아니라, 그 반대(RECIPROCAL) — 즉 "내가 이 거래를
+            # 기표했다면 사용했을 TYPE" —로 잡아야 bucket/group 비교와 화면 표시가 맞는다.
             my_amt = 0.0
             their_amt = their_agg.get((cp_id, real_code, currency), 0.0)
-            my_type = None
             compare_code = None
+            my_type = RECIPROCAL.get(type_map.get(real_code))
         else:
             compare_code = mapping_fwd.get(real_code)
             my_amt = my_agg.get((cp_id, real_code, currency), 0.0)
@@ -160,8 +162,10 @@ def calculate_compare(period_id: int, company_id: int, db: Session, lang: str = 
         variance = my_amt - their_amt
         exact_match = (compare_code is not None) and abs(variance) < _EPS
 
-        their_type = type_map.get(real_code) if mapping_missing else RECIPROCAL.get(my_type)
-        bucket = (type_map.get(real_code) if mapping_missing else my_type)
+        # RECIPROCAL은 대합(involution) 관계라 mapping_missing 분기에서도
+        # RECIPROCAL.get(my_type)이 상대 계정의 실제 TYPE으로 그대로 돌아온다.
+        their_type = RECIPROCAL.get(my_type)
+        bucket = my_type
         my_bucket_total = _bucket_total(my_agg, cp_id, bucket, currency, type_map)
         their_bucket_total = _bucket_total(their_agg, cp_id, their_type, currency, type_map)
         bucket_variance = my_bucket_total - their_bucket_total
@@ -246,6 +250,11 @@ def calculate_compare(period_id: int, company_id: int, db: Session, lang: str = 
             # 전체총액차이(TOTAL_MATCH) 건은 성격군마저 서로 다를 수 있으므로 그룹핑 없이,
             # 상쇄되는 짝이 옆에 붙도록 |잔액차이| 내림차순으로만 모아준다.
             return (rank, cp, 0, "", -round(abs(r["variance"]), 2), r["variance"])
+        if r["status"] == "MISMATCH":
+            # 양사 모두 해당 라인에 금액을 올린 진짜 불일치를 먼저, 한쪽이라도 데이터가
+            # 없는 건(단순 미입력 가능성)은 뒤로 보낸다.
+            one_side_missing = 1 if (r["my_amount"] == 0 or r["their_amount"] == 0) else 0
+            return (rank, cp, one_side_missing, "", 0.0, r["account_code"] or r["their_account_code"] or "")
         return (rank, cp, 1, "", 0.0, r["account_code"] or r["their_account_code"] or "")
 
     results.sort(key=_sort_key)
