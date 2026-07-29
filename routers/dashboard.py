@@ -68,7 +68,10 @@ async def dashboard(
 
     # 기간·법인별 내부거래 입력 현황 집계 — 거래건수(IcEntry) + Compare 미매칭 건수
     stats = {
-        (period.id, company.id): {"entry_count": 0, "unmatched": 0, "mismatch": 0, "not_reported": 0}
+        (period.id, company.id): {
+            "entry_count": 0, "unmatched": 0, "mismatch": 0, "not_reported": 0,
+            "total_rows": 0, "matched_rows": 0,
+        }
         for period in periods
         for company in companies
     }
@@ -95,6 +98,9 @@ async def dashboard(
                 stats[key]["not_reported"] = not_reported
                 # 미매칭 = 불일치(Mismatch) + 상대방 미입력(Not Reported) 건수 합
                 stats[key]["unmatched"] = mismatch + not_reported
+                # 진행률 표시용 — 완전일치/계정차이/성격군차이/전체총액 매칭 건수 vs 전체 비교 건수
+                stats[key]["total_rows"] = len(compare_rows)
+                stats[key]["matched_rows"] = len(compare_rows) - mismatch - not_reported
 
     return _tpl(request, "dashboard.html", {
         "current_user": user,

@@ -59,7 +59,7 @@
             <th class="px-3 py-2 text-left">{% if lang == 'en' %}Company{% else %}법인명{% endif %}</th>
             <th class="px-3 py-2 text-center w-24 whitespace-nowrap">{% if lang == 'en' %}Currency{% else %}통화{% endif %}</th>
             <th class="px-3 py-2 text-center w-24 whitespace-nowrap">{% if lang == 'en' %}Entries{% else %}거래건수{% endif %}</th>
-            <th class="px-3 py-2 text-center w-24 whitespace-nowrap">{% if lang == 'en' %}Mismatched{% else %}미매칭{% endif %}</th>
+            <th class="px-3 py-2 text-center w-24 whitespace-nowrap">{% if lang == 'en' %}Progress{% else %}진행률{% endif %}</th>
             <th class="px-3 py-2 text-center min-w-[260px]">{% if lang == 'en' %}Status{% else %}진행{% endif %}</th>
             <th class="px-3 py-2 text-center">{% if lang == 'en' %}Open{% else %}이동{% endif %}</th>
           </tr>
@@ -82,8 +82,8 @@
               <td class="px-3 py-2 text-center w-24 {% if s.entry_count %}font-semibold text-blue-700{% else %}text-gray-400{% endif %}">
                 {{ s.entry_count }}{% if lang == 'en' %}{% else %}건{% endif %}
               </td>
-              <td class="px-3 py-2 text-center w-24 {% if s.unmatched %}font-semibold text-red-600{% else %}text-green-600{% endif %}">
-                {{ s.unmatched or 0 }}{% if lang == 'en' %}{% else %}건{% endif %}
+              <td class="px-3 py-2 text-center w-24 {% if not s.entry_count %}text-gray-300{% elif s.unmatched %}font-semibold text-red-600{% else %}text-green-600{% endif %}">
+                {% if s.entry_count %}{{ s.matched_rows }}/{{ s.total_rows }}{% else %}—{% endif %}
               </td>
               <td class="px-3 py-2 text-center">
                 {% if not s.entry_count %}
