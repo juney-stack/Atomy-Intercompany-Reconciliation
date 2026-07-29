@@ -286,7 +286,7 @@
         <div>
           <label class="block text-[11px] text-gray-500 mb-0.5">{% if lang == 'en' %}Currency{% else %}통화{% endif %}</label>
           <select id="add-currency" class="border rounded px-2 py-1 text-xs w-24">
-            {% for cur in ['KRW','USD','EUR','CNY','JPY','VND','THB'] %}
+            {% for cur in currencies %}
             <option value="{{ cur }}">{{ cur }}</option>
             {% endfor %}
           </select>

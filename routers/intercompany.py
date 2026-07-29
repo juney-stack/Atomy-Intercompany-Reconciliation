@@ -271,6 +271,7 @@ async def intercompany_page(
         "active_counterparties": active_counterparties,
         "type_options": type_options,
         "all_account_types": [(c, (en if lang == "en" else ko)) for c, ko, en in ACCOUNT_TYPES],
+        "currencies": CURRENCIES,
         "coa_choices": coa_choices,
         "entries": entries,
         "compare_results": compare_results,
@@ -304,6 +305,7 @@ async def download_template(
 
 @router.post("/{period_id}/{company_id}/upload")
 async def upload_workbook(
+    request: Request,
     period_id: int, company_id: int,
     file: UploadFile = File(...),
     dry_run: bool = Form(False),
@@ -315,6 +317,8 @@ async def upload_workbook(
     dry_run=true면 검증만 하고 저장하지 않는다 — 프론트에서 "오류 없음 → 업로드하시겠습니까?"
     확인 팝업을 띄우기 전에 먼저 호출해서 건수를 안내하는 용도.
     """
+    lang = request.cookies.get("lang", "ko")
+    en = lang == "en"
     _check_access(user, company_id, db)
     period = db.get(Period, period_id)
     if not period:
@@ -325,7 +329,8 @@ async def upload_workbook(
         raise HTTPException(404)
 
     if not file.filename.endswith((".xlsx", ".xlsm")):
-        return JSONResponse({"ok": False, "errors": [".xlsx 또는 .xlsm 파일만 업로드 가능합니다."]}, status_code=400)
+        msg = "Only .xlsx or .xlsm files can be uploaded." if en else ".xlsx 또는 .xlsm 파일만 업로드 가능합니다."
+        return JSONResponse({"ok": False, "errors": [msg]}, status_code=400)
 
     content = await file.read()
     coa_items_all = db.query(COAItem).filter(COAItem.account_code.isnot(None), COAItem.account_type.isnot(None)).all()
@@ -340,15 +345,17 @@ async def upload_workbook(
     try:
         parsed, errors = parse_upload_workbook(
             content, coa_type_by_code, type_scope_map, valid_entities, set(CURRENCIES), period.year,
-            coa_name_by_code, company.code,
+            coa_name_by_code, company.code, lang,
         )
     except Exception as e:
-        return JSONResponse({"ok": False, "errors": [f"파일을 읽을 수 없습니다: {e}"]}, status_code=400)
+        msg = f"Could not read the file: {e}" if en else f"파일을 읽을 수 없습니다: {e}"
+        return JSONResponse({"ok": False, "errors": [msg]}, status_code=400)
 
     if errors:
         return JSONResponse({"ok": False, "errors": errors}, status_code=400)
     if not parsed["goods"] and not parsed["others"]:
-        return JSONResponse({"ok": False, "errors": ["업로드할 데이터가 없습니다 (2행부터 입력하세요)."]}, status_code=400)
+        msg = "No data to upload (enter data starting from row 2)." if en else "업로드할 데이터가 없습니다 (2행부터 입력하세요)."
+        return JSONResponse({"ok": False, "errors": [msg]}, status_code=400)
 
     if dry_run:
         return JSONResponse({"ok": True, "counts": {k: len(v) for k, v in parsed.items() if v}})

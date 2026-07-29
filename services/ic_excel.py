@@ -68,7 +68,8 @@ def _parse_date(value):
 
 def parse_upload_workbook(file_bytes: bytes, coa_type_by_code: dict, type_scope_map: dict,
                           valid_entity_codes: set, valid_currencies: set, period_year: int = None,
-                          coa_name_by_code: dict = None, own_company_code: str = None) -> tuple:
+                          coa_name_by_code: dict = None, own_company_code: str = None,
+                          lang: str = "ko") -> tuple:
     """IT01/IT02 두 시트를 모두 읽어 스코프별로 파싱 + 검증한다.
 
     coa_type_by_code: {account_code: account_type}
@@ -77,10 +78,12 @@ def parse_upload_workbook(file_bytes: bytes, coa_type_by_code: dict, type_scope_
     coa_name_by_code: {account_code: account_name} — G/L name은 엑셀 파일의 값을 신뢰하지 않고
     항상 이 등록된 CoA 계정명으로 덮어쓴다(COA_CODE만 정확히 입력하면 자동으로 반영됨).
     own_company_code: 업로드하는 본인 법인코드 — COUNTER_PARTY_CODE에 본인 코드를 입력하면 오류 처리한다.
+    lang: 오류 메시지 언어("ko"/"en") — 업로드 화면의 언어 쿠키를 그대로 전달받는다.
 
     반환값: (parsed: {"goods": [...], "others": [...]}, errors: [str, ...])
     errors가 있으면 parsed는 무시하고 아무것도 저장하지 말아야 한다(업로드 전 검증 실패).
     """
+    en = lang == "en"
     wb = load_workbook(BytesIO(file_bytes), data_only=True)
 
     parsed = {"goods": [], "others": []}
@@ -104,52 +107,80 @@ def parse_upload_workbook(file_bytes: bytes, coa_type_by_code: dict, type_scope_
             currency = str(currency).strip().upper() if currency is not None else ""
             local_currency = str(local_currency).strip().upper() if local_currency not in (None, "") else None
 
-            prefix = f"{idx}행"
+            prefix = f"Row {idx}" if en else f"{idx}행"
             row_errors = []
 
             parsed_txn_date = _parse_date(txn_date_raw)
             if not _is_blank_cell(txn_date_raw) and parsed_txn_date is None:
-                row_errors.append(f"Date '{txn_date_raw}' 값을 날짜로 인식할 수 없습니다 (예: 2025-12-01).")
+                row_errors.append(
+                    f"Date '{txn_date_raw}' could not be recognized as a date (e.g. 2025-12-01)."
+                    if en else f"Date '{txn_date_raw}' 값을 날짜로 인식할 수 없습니다 (예: 2025-12-01)."
+                )
             if period_year is not None and parsed_txn_date and parsed_txn_date.year > period_year:
-                row_errors.append(f"거래일자({parsed_txn_date.isoformat()})가 결산연도({period_year})를 초과할 수 없습니다.")
+                row_errors.append(
+                    f"Transaction date ({parsed_txn_date.isoformat()}) cannot be later than the period year ({period_year})."
+                    if en else f"거래일자({parsed_txn_date.isoformat()})가 결산연도({period_year})를 초과할 수 없습니다."
+                )
 
             if not account_code:
-                row_errors.append("COA_CODE가 비어 있습니다.")
+                row_errors.append("COA_CODE is blank." if en else "COA_CODE가 비어 있습니다.")
             elif account_code not in coa_type_by_code:
-                row_errors.append(f"COA_CODE '{account_code}'는 등록되지 않은 계정코드입니다.")
+                row_errors.append(
+                    f"COA_CODE '{account_code}' is not a registered account code."
+                    if en else f"COA_CODE '{account_code}'는 등록되지 않은 계정코드입니다."
+                )
             elif allowed_types and coa_type_by_code[account_code] not in allowed_types:
-                row_errors.append(f"COA_CODE '{account_code}'는 이 시트({sheet_name})의 거래유형 범위에 속하지 않습니다.")
+                row_errors.append(
+                    f"COA_CODE '{account_code}' is not within this sheet's ({sheet_name}) allowed transaction types."
+                    if en else f"COA_CODE '{account_code}'는 이 시트({sheet_name})의 거래유형 범위에 속하지 않습니다."
+                )
 
             if not cp_code:
-                row_errors.append("COUNTER_PARTY_CODE가 비어 있습니다.")
+                row_errors.append("COUNTER_PARTY_CODE is blank." if en else "COUNTER_PARTY_CODE가 비어 있습니다.")
             elif cp_code not in valid_entity_codes:
-                row_errors.append(f"COUNTER_PARTY_CODE '{cp_code}'는 등록되지 않은 법인코드입니다.")
+                row_errors.append(
+                    f"COUNTER_PARTY_CODE '{cp_code}' is not a registered company code."
+                    if en else f"COUNTER_PARTY_CODE '{cp_code}'는 등록되지 않은 법인코드입니다."
+                )
             elif own_company_code and cp_code == own_company_code:
-                row_errors.append(f"COUNTER_PARTY_CODE '{cp_code}'는 본인 법인코드입니다. 상대법인 코드를 입력하세요.")
+                row_errors.append(
+                    f"COUNTER_PARTY_CODE '{cp_code}' is your own company code. Enter the counterparty's code instead."
+                    if en else f"COUNTER_PARTY_CODE '{cp_code}'는 본인 법인코드입니다. 상대법인 코드를 입력하세요."
+                )
 
             if not currency:
-                row_errors.append("CURRENCY_CODE가 비어 있습니다.")
+                row_errors.append("CURRENCY_CODE is blank." if en else "CURRENCY_CODE가 비어 있습니다.")
             elif currency not in valid_currencies:
-                row_errors.append(f"CURRENCY_CODE '{currency}'는 등록되지 않은 통화입니다.")
+                row_errors.append(
+                    f"CURRENCY_CODE '{currency}' is not a registered currency."
+                    if en else f"CURRENCY_CODE '{currency}'는 등록되지 않은 통화입니다."
+                )
 
             if local_currency and local_currency not in valid_currencies:
-                row_errors.append(f"LC(local currency) '{local_currency}'는 등록되지 않은 통화입니다.")
+                row_errors.append(
+                    f"LC(local currency) '{local_currency}' is not a registered currency."
+                    if en else f"LC(local currency) '{local_currency}'는 등록되지 않은 통화입니다."
+                )
 
             amount_val = 0.0
             if amount_tc in (None, ""):
-                row_errors.append("AMOUNT_TC가 비어 있습니다.")
+                row_errors.append("AMOUNT_TC is blank." if en else "AMOUNT_TC가 비어 있습니다.")
             else:
                 try:
                     amount_val = float(amount_tc)
                 except (TypeError, ValueError):
-                    row_errors.append(f"AMOUNT_TC '{amount_tc}'이(가) 숫자가 아닙니다.")
+                    row_errors.append(
+                        f"AMOUNT_TC '{amount_tc}' is not a number." if en else f"AMOUNT_TC '{amount_tc}'이(가) 숫자가 아닙니다."
+                    )
 
             local_amount_val = None
             if local_amount not in (None, ""):
                 try:
                     local_amount_val = float(local_amount)
                 except (TypeError, ValueError):
-                    row_errors.append(f"LC amount '{local_amount}'이(가) 숫자가 아닙니다.")
+                    row_errors.append(
+                        f"LC amount '{local_amount}' is not a number." if en else f"LC amount '{local_amount}'이(가) 숫자가 아닙니다."
+                    )
 
             if row_errors:
                 sheet_errors_out.append(f"{prefix}: " + " / ".join(row_errors))
@@ -172,7 +203,7 @@ def parse_upload_workbook(file_bytes: bytes, coa_type_by_code: dict, type_scope_
         rows = errors_by_sheet[sheet_name]
         if not rows:
             continue
-        errors.append(f"[{sheet_name} 업로드 오류사항]")
+        errors.append(f"[{sheet_name} upload errors]" if en else f"[{sheet_name} 업로드 오류사항]")
         errors.extend(rows)
 
     return parsed, errors
