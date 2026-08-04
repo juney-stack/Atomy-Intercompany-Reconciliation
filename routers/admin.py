@@ -495,7 +495,6 @@ async def coa_manage(
 @router.post("/coa/mapping/save")
 async def admin_mapping_save(
     mapping_id: str = Form(""),
-    coa_type: str = Form(...),
     reference_code: str = Form(...),
     compare_code: str = Form(...),
     db: Session = Depends(get_db),
@@ -504,24 +503,20 @@ async def admin_mapping_save(
     """계정 매핑 저장 — mapping_id가 있으면 수정, 없으면 신규 등록"""
     reference_code = reference_code.strip()
     compare_code = compare_code.strip()
-    coa_type = coa_type.strip()
     if not reference_code or not compare_code:
         return RedirectResponse("/admin/coa?sub=mapping&error=계정코드를 선택하세요", status_code=302)
 
-    # 매핑의 coa_type은 표시용이 아니라 reference_code 계정의 실제 CoA TYPE과 반드시 같아야
-    # 한다 — 다르면 화면에는 맞는 것처럼 보여도 실제 대사 계산(COAItem.account_type 기준)은
-    # 여전히 예전 TYPE으로 돌아가는 혼선이 생긴다.
+    # coa_type은 관리자가 직접 고르지 않고, reference_code 계정의 실제 CoA TYPE에서 그대로
+    # 가져온다 — 예전에는 별도 입력칸이었는데, 실제 TYPE과 다른 값을 입력해도 저장되는
+    # 바람에 대사 계산(COAItem.account_type 기준)과 어긋나는 혼선이 있었다.
     ref_item = db.query(COAItem).filter_by(account_code=reference_code).first()
-    ref_actual_type = ref_item.account_type if ref_item else None
-    if ref_actual_type != coa_type:
-        actual_label = ACCOUNT_TYPE_LABEL_KO.get(ref_actual_type, ref_actual_type or "미분류")
-        input_label = ACCOUNT_TYPE_LABEL_KO.get(coa_type, coa_type)
+    if not ref_item or not ref_item.account_type:
         return RedirectResponse(
-            f"/admin/coa?sub=mapping&error='{reference_code}' 계정의 실제 CoA TYPE은 "
-            f"'{actual_label}'입니다. 매핑을 저장하려면 먼저 CoA 관리에서 계정 TYPE을 "
-            f"'{input_label}'로 맞춰주세요.",
+            f"/admin/coa?sub=mapping&error='{reference_code}' 계정에 CoA TYPE이 설정되어 있지 않습니다. "
+            f"먼저 CoA 관리에서 계정 TYPE을 설정하세요.",
             status_code=302,
         )
+    coa_type = ref_item.account_type
 
     # compare_code는 유니크 제약이 없어서, 서로 다른 reference_code 두 개가 같은 compare_code를
     # 가리키도록 등록할 수 있다 — 이러면 역방향 조회(mapping_rev)에서 나중에 저장된 쪽이 먼저
@@ -552,7 +547,7 @@ async def admin_mapping_save(
         row = IntercompanyMapping(reference_code=reference_code)
         db.add(row)
 
-    row.coa_type = coa_type.strip()
+    row.coa_type = coa_type
     row.compare_code = compare_code
     row.updated_by = admin.id
     db.commit()
@@ -628,7 +623,10 @@ async def admin_coa_update_type(
     _=Depends(get_admin_user),
 ):
     """CoA 항목의 거래유형(TYPE)만 인라인 수정 — 대사 계산이 실제로 참조하는 값이라
-    계정 매핑(coa_type, 표시 전용)과 별개로 여기서 직접 고칠 수 있어야 한다."""
+    여기서 직접 고칠 수 있어야 한다. 계정 매핑(IntercompanyMapping.coa_type)은 매핑을
+    저장할 때만 이 값을 복사해가므로, 여기서 TYPE을 바꿔도 이미 등록된 매핑의 표시값은
+    매핑을 다시 저장하기 전까지 갱신되지 않는다(대사 계산 자체는 이 TYPE을 직접 참조하므로
+    영향 없음 — 매핑 목록 표시에만 국한된 차이)."""
     item = db.query(COAItem).get(item_id)
     if not item:
         raise HTTPException(404)

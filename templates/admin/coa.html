@@ -84,14 +84,6 @@
     <p class="font-semibold text-gray-700 mb-2">{% if lang == 'en' %}Add Mapping{% else %}매핑 추가{% endif %}</p>
     <form action="/admin/coa/mapping/save" method="post" class="flex flex-wrap gap-2 items-end">
       <div>
-        <label class="block text-gray-500 mb-0.5">{% if lang == 'en' %}COA Type{% else %}계정유형{% endif %}</label>
-        <select name="coa_type" class="border rounded px-2 py-1 text-xs">
-          {% for code, ko, en in account_types %}
-          <option value="{{ code }}">{{ en if lang == 'en' else ko }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div>
         <label class="block text-gray-500 mb-0.5">{% if lang == 'en' %}My Account (reference){% else %}내 계정과목(reference){% endif %}</label>
         <select name="reference_code" class="border rounded px-2 py-1 text-xs w-56" required>
           <option value="">{% if lang == 'en' %}Select…{% else %}선택…{% endif %}</option>

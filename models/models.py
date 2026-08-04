@@ -116,7 +116,7 @@ class IntercompanyMapping(Base):
     __tablename__ = "intercompany_mappings"
 
     id = Column(Integer, primary_key=True)
-    coa_type = Column(String(30), nullable=False)   # 표시/2차 대사 그룹핑용 분류명 (자유 입력)
+    coa_type = Column(String(30), nullable=False)   # 표시용 분류명 — 저장 시 reference_code 계정의 실제 COAItem.account_type을 그대로 복사(자유 입력 아님)
     reference_code = Column(String(20), unique=True, nullable=False, index=True)   # 내 계정과목 코드
     compare_code = Column(String(20), nullable=False)   # 상대법인 쪽 대응 계정과목 코드
     updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)

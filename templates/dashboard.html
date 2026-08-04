@@ -84,7 +84,7 @@
               </td>
               <td class="px-3 py-2 text-center w-24">
                 {% if s.entry_count %}
-                  <span class="{% if s.unmatched %}font-semibold text-red-600{% else %}text-green-600{% endif %}">{{ s.matched_rows }}</span><span class="text-gray-700">/{{ s.total_rows }}</span>
+                  <span class="font-semibold {% if s.unmatched %}text-red-600{% else %}text-green-600{% endif %}">{{ s.matched_rows }}</span><span class="font-semibold text-gray-700">/{{ s.total_rows }}</span>
                 {% else %}
                   <span class="text-gray-300">—</span>
                 {% endif %}
