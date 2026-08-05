@@ -437,6 +437,29 @@
   </div>
 
   <!-- 세부항목 -->
+  <style>
+    /* 세부항목 표의 적요(메모) 칸 — 잘린 텍스트를 마우스오버 시 전체 표시 */
+    .memo-hover-cell { position: relative; overflow: hidden; }
+    .memo-hover-cell:hover { overflow: visible; }
+    .memo-hover-cell:hover .memo-hover-inner {
+      position: absolute;
+      left: 0; top: 50%; transform: translateY(-50%);
+      display: block;
+      background: #fffde7;
+      border: 1px solid #d1d5db;
+      border-radius: 4px;
+      padding: 3px 8px;
+      overflow: visible;
+      text-overflow: clip;
+      white-space: normal;
+      word-break: break-word;
+      min-width: 100%;
+      max-width: 320px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+      z-index: 40;
+      text-align: left;
+    }
+  </style>
   <div class="px-4 pt-1">
     <span class="text-xs text-gray-500">{% if lang == 'en' %}Details (underlying raw entries){% else %}세부항목 (원본 거래 내역){% endif %}</span>
   </div>
@@ -459,13 +482,13 @@
                class="border-0 rounded px-2 py-1 text-xs w-56 text-gray-800">
       </div>
       <div style="overflow-x:auto;max-height:320px;overflow-y:auto;">
-      <table class="w-full text-xs border-collapse table-fixed">
+      <table class="w-full text-xs border-collapse table-fixed" id="detail-mine-table">
         <colgroup>
           {% for col, dtype, label, width in detail_columns %}
-          <col style="width:{{ width }}px;">
+          <col data-col="{{ col }}" style="width:{{ width }}px;">
           {% endfor %}
         </colgroup>
-        <thead>
+        <thead style="position:sticky;top:0;z-index:10;">
           <tr class="bg-gray-100 text-gray-600">
             {% for col, dtype, label, width in detail_columns %}
             <th class="px-2 py-1.5 text-center relative" data-col="{{ col }}" data-type="{{ dtype }}">
@@ -473,6 +496,7 @@
                 <span class="truncate">{{ label }}</span>
                 <span class="col-flt-arrow cursor-pointer opacity-70 shrink-0" data-table="detail_mine" data-col="{{ col }}" data-type="{{ dtype }}" title="{% if lang == 'en' %}Sort / Filter{% else %}정렬/필터{% endif %}" onclick="openColFilter('detail_mine', {{ col }}, '{{ dtype }}', this)" style="font-size:9px;">▼</span>
               </div>
+              <div class="col-resize-handle" data-col="{{ col }}" title="{% if lang == 'en' %}Drag to resize{% else %}드래그해서 너비 조절{% endif %}" style="position:absolute;top:0;right:0;width:6px;height:100%;cursor:col-resize;z-index:5;"></div>
             </th>
             {% endfor %}
           </tr>
@@ -491,7 +515,7 @@
             <td class="px-2 py-1 text-center font-mono truncate" title="{{ e.account_name }}">{{ e.account_code }}</td>
             <td class="px-2 py-1 text-center truncate">{{ e.currency }}</td>
             <td class="px-2 py-1 num-center">{{ e.amount|fmtnum }}</td>
-            <td class="px-2 py-1 text-center truncate" title="{{ e.description }}">{{ e.description }}</td>
+            <td class="px-2 py-1 text-center memo-hover-cell" title="{{ e.description }}"><span class="memo-hover-inner truncate">{{ e.description }}</span></td>
           </tr>
           {% endfor %}
         </tbody>
@@ -506,13 +530,13 @@
                class="border-0 rounded px-2 py-1 text-xs w-56 text-gray-800">
       </div>
       <div style="overflow-x:auto;max-height:320px;overflow-y:auto;">
-      <table class="w-full text-xs border-collapse table-fixed">
+      <table class="w-full text-xs border-collapse table-fixed" id="detail-theirs-table">
         <colgroup>
           {% for col, dtype, label, width in detail_columns %}
-          <col style="width:{{ width }}px;">
+          <col data-col="{{ col }}" style="width:{{ width }}px;">
           {% endfor %}
         </colgroup>
-        <thead>
+        <thead style="position:sticky;top:0;z-index:10;">
           <tr class="bg-gray-100 text-gray-600">
             {% for col, dtype, label, width in detail_columns %}
             <th class="px-2 py-1.5 text-center relative" data-col="{{ col }}" data-type="{{ dtype }}">
@@ -520,6 +544,7 @@
                 <span class="truncate">{{ label }}</span>
                 <span class="col-flt-arrow cursor-pointer opacity-70 shrink-0" data-table="detail_theirs" data-col="{{ col }}" data-type="{{ dtype }}" title="{% if lang == 'en' %}Sort / Filter{% else %}정렬/필터{% endif %}" onclick="openColFilter('detail_theirs', {{ col }}, '{{ dtype }}', this)" style="font-size:9px;">▼</span>
               </div>
+              <div class="col-resize-handle" data-col="{{ col }}" title="{% if lang == 'en' %}Drag to resize{% else %}드래그해서 너비 조절{% endif %}" style="position:absolute;top:0;right:0;width:6px;height:100%;cursor:col-resize;z-index:5;"></div>
             </th>
             {% endfor %}
           </tr>
@@ -538,7 +563,7 @@
             <td class="px-2 py-1 text-center font-mono truncate" title="{{ e.account_name }}">{{ e.account_code }}</td>
             <td class="px-2 py-1 text-center truncate">{{ e.currency }}</td>
             <td class="px-2 py-1 num-center">{{ e.amount|fmtnum }}</td>
-            <td class="px-2 py-1 text-center truncate" title="{{ e.description }}">{{ e.description }}</td>
+            <td class="px-2 py-1 text-center memo-hover-cell" title="{{ e.description }}"><span class="memo-hover-inner truncate">{{ e.description }}</span></td>
           </tr>
           {% endfor %}
         </tbody>
@@ -703,6 +728,8 @@
 
     wireColumnResize('entries-table');
     wireColumnResize('compare-table');
+    wireColumnResize('detail-mine-table');
+    wireColumnResize('detail-theirs-table');
 
     document.addEventListener('mousemove', function (e) {
       if (!resizing) return;
